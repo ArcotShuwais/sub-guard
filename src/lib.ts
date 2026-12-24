@@ -162,6 +162,35 @@ export function saveSubs(subs: Sub[]): boolean {
   }
 }
 
+/* ---------- Monthly budget ---------- */
+
+export const BUDGET_KEY = "subguard.budget";
+export const DEFAULT_BUDGET = 2000;
+export const MIN_BUDGET = 100;
+export const MAX_BUDGET = 1_000_000;
+
+/** The saved monthly budget in rupees, or the default on first open. */
+export function loadBudget(): number {
+  try {
+    const raw = localStorage.getItem(BUDGET_KEY);
+    if (raw === null) return DEFAULT_BUDGET;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < MIN_BUDGET) return DEFAULT_BUDGET;
+    return Math.min(MAX_BUDGET, Math.round(value));
+  } catch {
+    return DEFAULT_BUDGET;
+  }
+}
+
+export function saveBudget(value: number): boolean {
+  try {
+    localStorage.setItem(BUDGET_KEY, String(Math.round(value)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function wasSeeded(): boolean {
   try {
     return localStorage.getItem(SEED_KEY) === "1";
