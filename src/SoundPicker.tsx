@@ -6,6 +6,7 @@ import {
   getCustomSound,
   playSelected,
   playTone,
+  primeCustomSound,
   removeCustomSound,
   saveCustomSound,
   setChoice,
@@ -27,12 +28,18 @@ export default function SoundSetting() {
   useEffect(() => {
     let alive = true;
     void getCustomSound().then((stored) => {
-      if (alive) setCustom(stored);
+      if (!alive) return;
+      setCustom(stored);
+      // Keep the file ready, and read the saved choice back from storage.
+      primeCustomSound(stored ? stored.blob : null);
+      setChoiceState(getChoice());
     });
     return () => {
       alive = false;
     };
   }, []);
+
+  useEffect(() => () => primeCustomSound(null), []);
 
   const choose = (id: ToneId) => {
     setChoice(id);
@@ -51,31 +58,36 @@ export default function SoundSetting() {
     }
     const stored = await getCustomSound();
     setCustom(stored);
+    primeCustomSound(stored ? stored.blob : null);
     choose("custom");
-    setNote("Your sound is saved on this device.");
+    setNote("Your sound is saved on this device. Press Test sound to hear it.");
   };
 
   const drop = async () => {
     await removeCustomSound();
     setCustom(null);
+    primeCustomSound(null);
     setChoiceState(getChoice());
     setNote("Your sound is removed. Chime is used now.");
   };
 
   const test = async () => {
     setError(null);
-    const played = await playSelected();
+    setNote(null);
+    const result = await playSelected();
+    if (!result.ok) {
+      // The saved choice never changes here. Only the reason is shown.
+      if (result.silent) setNote("This sound is set to Silent.");
+      else setError(result.message ?? "The sound did not play.");
+      return;
+    }
     const state = notificationState();
     if (state === "granted") {
       await showTestNotification();
-      setNote(played ? "Sound and a sample notification sent." : "This sound is set to Silent.");
+      setNote("Sound and a sample notification sent.");
       return;
     }
-    setNote(
-      played
-        ? "Sound played. Turn notifications on for a sample notification."
-        : "This sound is set to Silent.",
-    );
+    setNote("Sound played. Turn notifications on for a sample notification.");
   };
 
   return (
