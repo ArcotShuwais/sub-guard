@@ -49,10 +49,6 @@ export default function Mascot({ mood, glow = false }: { mood: MascotMood; glow?
           <path className="mascot-antenna-stem" d="M48 13 V7" />
           <circle className="mascot-antenna-ball" cx="48" cy="5.4" r="3" />
 
-          {/* Arms. */}
-          <path className="mascot-arm" d={leftArm} />
-          <path className="mascot-arm" d={rightArm} />
-
           {/* Rupee coin body. */}
           <circle className="mascot-coin" cx="48" cy="41" r="27" />
           <circle className="mascot-rim" cx="48" cy="41" r="22.6" />
@@ -63,6 +59,10 @@ export default function Mascot({ mood, glow = false }: { mood: MascotMood; glow?
           {/* Feet. */}
           <ellipse className="mascot-foot" cx="39" cy="69.5" rx="6.4" ry="3.6" />
           <ellipse className="mascot-foot" cx="57" cy="69.5" rx="6.4" ry="3.6" />
+
+          {/* Arms in front of the coin, so a raised hand reads as a hand. */}
+          <path className="mascot-arm" d={leftArm} />
+          <path className="mascot-arm" d={rightArm} />
 
           {/* Brows, eyes, mouth. */}
           <path className="mascot-brow brow-left" d="M34 30 q5 -3 10 -1" />
