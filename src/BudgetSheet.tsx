@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { MAX_BUDGET, MIN_BUDGET, money0 } from "./lib";
+
+const QUICK = [1000, 2000, 5000, 10000];
+
+/** Small sheet to set the monthly budget in rupees. Saved on this device. */
+export default function BudgetSheet({
+  value,
+  onClose,
+  onSave,
+}: {
+  value: number;
+  onClose: () => void;
+  onSave: (next: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const save = () => {
+    const next = Number(text.replace(/[^0-9.]/g, ""));
+    if (!Number.isFinite(next) || next < MIN_BUDGET) {
+      setError(`Use an amount from ${money0(MIN_BUDGET)} up.`);
+      return;
+    }
+    onSave(Math.min(MAX_BUDGET, Math.round(next)));
+  };
+
+  return (
+    <div
+      className="sheet-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="sheet rise" role="dialog" aria-modal="true" aria-labelledby="budget-title">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-4 py-3">
+          <h2 id="budget-title" className="panel-title">
+            Monthly budget
+          </h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div className="space-y-4 px-4 py-4">
+          <p className="text-xs leading-relaxed text-[var(--muted)]">
+            The ring fills against this amount. It is a guide on this device, not a bank limit.
+          </p>
+
+          <label className="budget-input">
+            <span className="budget-input-sign">₹</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={MIN_BUDGET}
+              max={MAX_BUDGET}
+              step={100}
+              value={text}
+              onChange={(event) => {
+                setText(event.target.value);
+                setError(null);
+              }}
+              aria-label="Monthly budget in rupees"
+            />
+          </label>
+
+          <div className="flex flex-wrap gap-2">
+            {QUICK.map((amount) => (
+              <button
+                key={amount}
+                type="button"
+                className={`btn btn-sm ${Number(text) === amount ? "btn-amber" : ""}`}
+                onClick={() => {
+                  setText(String(amount));
+                  setError(null);
+                }}
+              >
+                {money0(amount)}
+              </button>
+            ))}
+          </div>
+
+          {error && (
+            <p className="text-xs leading-relaxed text-[var(--red)]" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-primary flex-1" onClick={save}>
+              Save budget
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-[var(--muted-2)]">
+            Saved on this device with your entries. {money0(MIN_BUDGET)} is the smallest amount.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
