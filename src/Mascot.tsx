@@ -1,59 +1,97 @@
-/** A small mascot that shows how the money is doing. Calm, worried or alarmed. */
+/**
+ * Rupay, the Sub Guard mascot: a rupee coin with arms, feet, an antenna and a face.
+ * Drawn in SVG so it stays sharp and can move. Decoration only, hidden from screen readers.
+ */
 
-export type MascotMood = "calm" | "worried" | "alarm";
+export type MascotMood = "calm" | "worried" | "alarm" | "happy";
 
 const MOOD_TEXT: Record<MascotMood, string> = {
-  calm: "All calm. Nothing is about to charge.",
-  worried: "Keep an eye out. A trial or your budget is close.",
-  alarm: "Careful. A charge is near or the budget is used up.",
+  calm: "All calm. Nothing to charge.",
+  worried: "Careful. A budget or trial is close.",
+  alarm: "Careful. A charge is near.",
+  happy: "Nice. That is off your list.",
 };
 
-const MOOD_LABEL: Record<MascotMood, string> = {
-  calm: "Mascot is calm",
-  worried: "Mascot looks worried",
-  alarm: "Mascot is alarmed",
+/** Arms are drawn as thick rounded lines. One set per mood. */
+const ARMS: Record<MascotMood, [string, string]> = {
+  // Relaxed, hands low.
+  calm: ["M22 44 q-7 4 -8 12", "M74 44 q7 4 8 12"],
+  // Right hand up beside the cheek, held outside the coin.
+  worried: ["M22 44 q-7 4 -8 12", "M74 46 q9 -1 8 -12 q-1 -8 -6 -12"],
+  // Both arms thrown out.
+  alarm: ["M21 42 q-10 -5 -12 -16", "M75 42 q10 -5 12 -16"],
+  // Both arms up, cheering.
+  happy: ["M21 40 q-9 -8 -9 -20", "M75 40 q9 -8 9 -20"],
 };
 
-export default function Mascot({ mood, compact = false }: { mood: MascotMood; compact?: boolean }) {
+export default function Mascot({ mood, glow = false }: { mood: MascotMood; glow?: boolean }) {
+  const [leftArm, rightArm] = ARMS[mood];
+  const text = mood === "alarm" && glow ? "Careful. The budget is used up." : MOOD_TEXT[mood];
+  const eyeR = mood === "alarm" ? 5.4 : mood === "happy" ? 5 : 4.6;
+
   return (
-    <div className={`mascot-wrap ${mood}`}>
-      <svg
-        className="mascot-svg"
-        viewBox="0 0 72 72"
-        width={compact ? 44 : 60}
-        height={compact ? 44 : 60}
-        role="img"
-        aria-label={MOOD_LABEL[mood]}
-      >
-        <ellipse cx="36" cy="63" rx="14" ry="2.6" fill="rgba(0,0,0,0.28)" />
-        <path
-          className="mascot-body"
-          d="M36 9c11.6 0 19.5 8.3 19.5 20.2C55.5 41.9 47 53 36 53S16.5 41.9 16.5 29.2C16.5 17.3 24.4 9 36 9z"
-        />
-        <path className="mascot-shine" d="M26 19c3-3.4 6.6-4.6 9.4-4.8" />
-        <circle className="mascot-eye" cx="29" cy="30" r="4.1" />
-        <circle className="mascot-eye" cx="43" cy="30" r="4.1" />
-        <circle className="mascot-glint" cx="30.4" cy="28.6" r="1.3" />
-        <circle className="mascot-glint" cx="44.4" cy="28.6" r="1.3" />
-        {mood !== "calm" && (
-          <>
-            <path className="mascot-brow" d="M24 22.6l6.4 2.2" />
-            <path className="mascot-brow" d="M48 22.6l-6.4 2.2" />
-          </>
-        )}
-        {mood === "calm" && <path className="mascot-mouth" d="M30.5 39.5q5.5 4.6 11 0" />}
-        {mood === "worried" && <path className="mascot-mouth" d="M30.5 40.5q5.5 -2.4 11 0" />}
-        {mood === "alarm" && (
-          <ellipse className="mascot-mouth-open" cx="36" cy="40.5" rx="3.4" ry="4" />
-        )}
-        {mood !== "calm" && (
-          <path
-            className="mascot-sweat"
-            d="M53 22c0 0 3.4 4.4 3.4 6.8a3.4 3.4 0 1 1-6.8 0c0-2.4 3.4-6.8 3.4-6.8z"
-          />
-        )}
+    <div className={`mascot-wrap ${mood}${glow ? " glow" : ""}`} aria-hidden="true">
+      <svg className="mascot-svg" viewBox="0 0 96 96" width="84" height="84" focusable="false">
+        <defs>
+          <radialGradient id="mascotGlow">
+            <stop offset="0%" stopColor="#ff6b6b" stopOpacity="0.75" />
+            <stop offset="55%" stopColor="#ff6b6b" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="#ff6b6b" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {/* Alarm light behind the coin. */}
+        <circle className="mascot-glow" cx="48" cy="40" r="42" />
+        {/* Soft shadow so the character sits in the card. */}
+        <ellipse className="mascot-shadow" cx="48" cy="76" rx="21" ry="3" />
+
+        <g className="mascot-bob">
+          {/* Antenna: the one extra detail, so it is not another plain circle. */}
+          <path className="mascot-antenna-stem" d="M48 13 V7" />
+          <circle className="mascot-antenna-ball" cx="48" cy="5.4" r="3" />
+
+          {/* Arms. */}
+          <path className="mascot-arm" d={leftArm} />
+          <path className="mascot-arm" d={rightArm} />
+
+          {/* Rupee coin body. */}
+          <circle className="mascot-coin" cx="48" cy="41" r="27" />
+          <circle className="mascot-rim" cx="48" cy="41" r="22.6" />
+          <text className="mascot-rupee" x="48" y="61" fontSize="9.5">
+            ₹
+          </text>
+
+          {/* Feet. */}
+          <ellipse className="mascot-foot" cx="39" cy="69.5" rx="6.4" ry="3.6" />
+          <ellipse className="mascot-foot" cx="57" cy="69.5" rx="6.4" ry="3.6" />
+
+          {/* Brows, eyes, mouth. */}
+          <path className="mascot-brow brow-left" d="M34 30 q5 -3 10 -1" />
+          <path className="mascot-brow brow-right" d="M62 30 q-5 -3 -10 -1" />
+
+          <g className="mascot-eyes">
+            <circle className="mascot-eye" cx="39" cy="38" r={eyeR} />
+            <circle className="mascot-eye" cx="57" cy="38" r={eyeR} />
+            <circle className="mascot-glint" cx="40.4" cy="36.4" r="1.5" />
+            <circle className="mascot-glint" cx="58.4" cy="36.4" r="1.5" />
+          </g>
+
+          {mood === "calm" && <path className="mascot-mouth" d="M43 48.5 q5 4.2 10 0" />}
+          {mood === "worried" && <ellipse className="mascot-mouth-fill" cx="48" cy="49.5" rx="3" ry="3.6" />}
+          {mood === "alarm" && (
+            <>
+              <ellipse className="mascot-mouth-fill" cx="48" cy="50" rx="4.2" ry="5" />
+              <ellipse className="mascot-tongue" cx="48" cy="52.6" rx="2.2" ry="1.6" />
+            </>
+          )}
+          {mood === "happy" && <path className="mascot-mouth-open" d="M41 46.5 q7 8.5 14 0 z" />}
+
+          {/* Sweat drop for the alarm state. */}
+          {mood !== "calm" && mood !== "happy" && (
+            <path className="mascot-sweat" d="M70 24 c0 0 3.6 4.6 3.6 7.1 a3.6 3.6 0 1 1 -7.2 0 C66.4 28.6 70 24 70 24z" />
+          )}
+        </g>
       </svg>
-      {!compact && <p className="mascot-text">{MOOD_TEXT[mood]}</p>}
+      <p className="mascot-text">{text}</p>
     </div>
   );
 }
