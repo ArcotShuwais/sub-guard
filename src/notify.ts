@@ -1,4 +1,5 @@
 import { daysUntil, effectiveDate, money, type Sub } from "./lib";
+import { playSelected } from "./sound";
 
 /** Notifications and calendar files. No server: the phone and this tab do the work. */
 
@@ -109,7 +110,7 @@ function readSent(): Record<string, string> {
   }
 }
 
-/** Show reminders now. Each one shows at most once a day. Returns the count. */
+/** Show reminders now and play the chosen sound. Each one shows once a day. */
 export async function pushReminders(subs: Sub[]): Promise<number> {
   if (notificationState() !== "granted") return 0;
   const list = remindersFor(subs);
@@ -117,10 +118,15 @@ export async function pushReminders(subs: Sub[]): Promise<number> {
   const seen = readSent();
   const day = todayKey();
   let shown = 0;
+  let played = false;
   for (const reminder of list) {
     if (seen[reminder.key] === day) continue;
     try {
       await show(reminder);
+      if (!played) {
+        played = true;
+        void playSelected();
+      }
       seen[reminder.key] = day;
       shown += 1;
     } catch {
