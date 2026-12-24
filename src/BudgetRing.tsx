@@ -1,12 +1,11 @@
-import { money0 } from "./lib";
+import { createRoot } from "react-dom/client";
+import { loadSubs, money0, monthlyCost } from "./lib";
 
 const RING_RADIUS = 46;
 const RING_CIRC = 2 * Math.PI * RING_RADIUS;
 const MONTHLY_BUDGET = 2000;
 
-type Props = { perMonth: number };
-
-export default function BudgetRing({ perMonth }: Props) {
+function Panel({ perMonth }: { perMonth: number }) {
   const pct = MONTHLY_BUDGET > 0 ? perMonth / MONTHLY_BUDGET : 0;
   const near = pct >= 0.8;
   const shown = Math.min(pct, 1);
@@ -57,4 +56,39 @@ export default function BudgetRing({ perMonth }: Props) {
       </div>
     </div>
   );
+}
+
+function readPerMonth(): number {
+  const subs = loadSubs() ?? [];
+  return subs.filter((s) => s.status === "active").reduce((sum, s) => sum + monthlyCost(s), 0);
+}
+
+/** Mounts the budget ring at the top of the Totals section and keeps it in sync. */
+export function installBudgetRing() {
+  if (typeof document === "undefined") return;
+  let host: HTMLDivElement | null = null;
+  let root: ReturnType<typeof createRoot> | null = null;
+  let lastValue = -1;
+
+  const mount = () => {
+    const section = document.querySelector('section[aria-label="Totals"]');
+    if (!section) return;
+    if (!host) {
+      host = document.createElement("div");
+      host.setAttribute("data-budget-ring", "true");
+      root = createRoot(host);
+    }
+    if (section.firstElementChild !== host) {
+      section.insertBefore(host, section.firstChild);
+    }
+    const value = readPerMonth();
+    if (value !== lastValue) {
+      lastValue = value;
+      root?.render(<Panel perMonth={value} />);
+    }
+  };
+
+  const observer = new MutationObserver(mount);
+  observer.observe(document.body, { childList: true, subtree: true });
+  mount();
 }
