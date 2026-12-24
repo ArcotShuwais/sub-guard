@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import SubForm from "./SubForm";
+import "./tabs.css";
 import {
   CYCLE_LABEL,
   daysUntil,
@@ -11,7 +12,6 @@ import {
   money,
   money0,
   monthlyCost,
-  parseDate,
   relativeDay,
   sampleSubs,
   saveSubs,
@@ -20,6 +20,13 @@ import {
 } from "./lib";
 
 type Filter = "all" | "active" | "trial" | "cancelled";
+type Tab = "home" | "renews" | "all";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "home", label: "Home" },
+  { id: "renews", label: "Renews" },
+  { id: "all", label: "All" },
+];
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
@@ -34,6 +41,41 @@ const CYCLE_SHORT: Record<Sub["cycle"], string> = {
   yearly: "/yr",
 };
 
+/** Soft monthly budget used by the ring. It is a guide, not a hard limit. */
+const MONTHLY_BUDGET = 2000;
+const RING_RADIUS = 54;
+const RING_CIRC = 2 * Math.PI * RING_RADIUS;
+
+const ICON_COLORS = [
+  "#ff7b72",
+  "#5aa9ff",
+  "#a78bfa",
+  "#5eead4",
+  "#ff8ecb",
+  "#ffb454",
+  "#8ad96f",
+];
+
+function iconColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return ICON_COLORS[hash % ICON_COLORS.length];
+}
+
+function AppIcon({ name, size = 40 }: { name: string; size?: number }) {
+  return (
+    <span
+      className="app-icon"
+      style={{ background: iconColor(name), width: size, height: size }}
+      aria-hidden="true"
+    >
+      {name.trim().charAt(0).toUpperCase() || "?"}
+    </span>
+  );
+}
+
 function initialSubs(): Sub[] {
   const stored = loadSubs();
   if (stored !== null) return stored;
@@ -46,6 +88,7 @@ function initialSubs(): Sub[] {
 
 export default function App() {
   const [subs, setSubs] = useState<Sub[]>(initialSubs);
+  const [tab, setTab] = useState<Tab>("home");
   const [form, setForm] = useState<{ open: boolean; editing: Sub | null }>({
     open: false,
     editing: null,
@@ -176,517 +219,527 @@ export default function App() {
     weekday: "short",
     day: "2-digit",
     month: "short",
-    year: "numeric",
   });
 
+  const ringArc = Math.min(1, perMonth / MONTHLY_BUDGET) * RING_CIRC;
+  const ringPct = Math.round((perMonth / MONTHLY_BUDGET) * 100);
+  const ringOver = perMonth > MONTHLY_BUDGET * 0.8;
+
+  const whenLabel = (days: number) =>
+    days === 0
+      ? "Ends today"
+      : days === 1
+        ? "Ends tomorrow"
+        : days < 0
+          ? `Ended ${Math.abs(days)} ${Math.abs(days) === 1 ? "day" : "days"} ago`
+          : `Ends in ${days} days`;
+
   return (
-    <div className="crt min-h-dvh bg-[var(--bg)]">
-      <div className="safe-bottom mx-auto w-full max-w-[560px] px-4">
+    <div className="min-h-dvh">
+      <div className="mx-auto w-full max-w-[560px] px-5 pb-[calc(88px+env(safe-area-inset-bottom,0px))]">
         <header className="pt-6 pb-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[10px] tracking-[0.3em] text-[var(--muted)]">
-                DAILY MONEY GUARD
-              </p>
-              <h1 className="font-pixel glow mt-1 text-[3.1rem] leading-[0.9] text-[var(--green)]">
-                SUB GUARD
-                <span className="blink ml-1 text-[var(--amber)]">_</span>
-              </h1>
+              <p className="kicker">Daily money guard</p>
+              <h1 className="brand-title mt-1.5">Sub Guard</h1>
             </div>
-            <div className="mt-1 shrink-0 text-right text-[10px] leading-relaxed text-[var(--muted)]">
-              <p className="flex items-center justify-end gap-1 text-[var(--green)]">
-                <span className="inline-block h-2 w-2 rounded-full bg-[var(--green)] shadow-[0_0_8px_var(--green)]" />
-                LOCAL
-              </p>
-              <p className="tnum">{today}</p>
-            </div>
+            <p className="tnum pt-1 text-[11px] text-[var(--muted-2)]">{today}</p>
           </div>
-          <p className="mt-3 text-sm text-[var(--green-soft)]">
-            Track every free trial and small subscription. Cancel before the charge.
-          </p>
-          <p
-            className={`mt-2 text-[10px] tracking-[0.14em] ${
-              storageBlocked ? "text-[var(--red)]" : "text-[var(--muted)]"
-            }`}
-          >
-            {storageBlocked
-              ? "! STORAGE BLOCKED — CHANGES WILL NOT SURVIVE RELOAD"
-              : "● AUTO-SAVED ON THIS DEVICE · NO ACCOUNT"}
-          </p>
+          {storageBlocked && (
+            <p className="mt-3 text-xs text-[var(--red)]">
+              Storage is blocked. Changes will not survive a reload.
+            </p>
+          )}
         </header>
 
-        {warnings.length > 0 && (
-          <section className="mb-5 space-y-3" aria-label="Trial warnings">
-            {warnings.map((trial) => {
-              const end = effectiveDate(trial);
-              const days = daysUntil(end);
-              const ended = days < 0;
-              return (
-                <div
-                  key={trial.id}
-                  className={`alert-card rise p-4 ${ended ? "ended" : ""}`}
-                  role="alert"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <p
-                      className={`flex items-center gap-2 text-[11px] font-semibold tracking-[0.2em] ${
-                        ended ? "text-[var(--red)]" : "text-[var(--amber)]"
-                      }`}
-                    >
-                      <span className="text-base leading-none">{ended ? "✖" : "⚠"}</span>
-                      {ended ? "TRIAL OVER" : "TRIAL ENDING"}
-                    </p>
-                    <span
-                      className={`pulse text-[11px] font-bold tracking-[0.14em] ${
-                        ended ? "text-[var(--red)]" : "text-[var(--amber)]"
-                      }`}
-                    >
-                      {days === 0
-                        ? "ENDS TODAY"
-                        : ended
-                          ? `${Math.abs(days)}D AGO`
-                          : `${days} DAY${days === 1 ? "" : "S"}`}
-                    </span>
-                  </div>
-
-                  <p className="font-pixel mt-1 text-3xl leading-tight text-[var(--green)]">
-                    {trial.name}
-                  </p>
-                  <p className="mt-1 text-sm text-[var(--green-soft)]">
-                    {ended ? "Trial ended on " : "Charges on "}
-                    <strong className="text-[var(--amber)]">{formatDate(end)}</strong>
-                    {" · "}
-                    {money(trial.price)} {CYCLE_LABEL[trial.cycle]}
-                  </p>
-                  <p className="mt-2 text-xs text-[var(--muted)]">
-                    {ended
-                      ? "Check your account. A charge may have gone through. Cancel now if you do not want it."
-                      : "Cancel today to avoid this charge."}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className="btn btn-amber btn-sm"
-                      onClick={() => toggleStatus(trial)}
-                    >
-                      I cancelled it
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => openEdit(trial)}
-                    >
-                      Edit
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </section>
-        )}
-
-        <section className="mb-5" aria-label="Totals">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="panel p-3.5">
-              <p className="text-[10px] tracking-[0.16em] text-[var(--muted)]">
-                PER MONTH
-              </p>
-              <p className="font-pixel glow tnum mt-1 text-[2.15rem] leading-none text-[var(--green)]">
-                {money0(perMonth)}
-              </p>
-              <p className="mt-1 text-[10px] text-[var(--muted)]">active only</p>
-            </div>
-            <div className="panel p-3.5">
-              <p className="text-[10px] tracking-[0.16em] text-[var(--muted)]">
-                PER YEAR
-              </p>
-              <p className="font-pixel tnum mt-1 text-[2.15rem] leading-none text-[var(--amber)]">
-                {money0(perYear)}
-              </p>
-              <p className="mt-1 text-[10px] text-[var(--muted)]">month × 12</p>
-            </div>
-            <div className="panel flex items-center justify-between p-3.5">
-              <div>
-                <p className="text-[10px] tracking-[0.16em] text-[var(--muted)]">ACTIVE</p>
-                <p className="font-pixel tnum mt-1 text-[2.15rem] leading-none">
-                  {String(active.length).padStart(2, "0")}
-                </p>
-              </div>
-              <span className="text-[10px] text-[var(--muted)]">items</span>
-            </div>
-            <div className="panel flex items-center justify-between p-3.5">
-              <div>
-                <p className="text-[10px] tracking-[0.16em] text-[var(--muted)]">
-                  TRIALS
-                </p>
-                <p className="font-pixel tnum mt-1 text-[2.15rem] leading-none text-[var(--amber)]">
-                  {String(trials.length).padStart(2, "0")}
-                </p>
-              </div>
-              <span className="text-[10px] text-[var(--muted)]">running</span>
-            </div>
-          </div>
-        </section>
-
-        <section className="panel mb-5" aria-labelledby="next-title">
-          <div className="flex items-center justify-between px-4 pt-4">
-            <h2 id="next-title" className="panel-title">
-              Renews next
-            </h2>
-            <span className="text-[10px] tracking-[0.12em] text-[var(--muted)]">
-              30 DAYS
-            </span>
-          </div>
-          <div className="rule mx-4 mt-3" />
-          {upcoming.length === 0 ? (
-            <p className="px-4 py-5 text-sm text-[var(--muted)]">
-              Nothing renews in the next 30 days. All clear.
-            </p>
-          ) : (
-            <ul className="divide-y divide-[var(--line)]">
-              {upcoming.map(({ sub, days }) => (
-                <li key={sub.id} className="flex items-center gap-3 px-4 py-3">
-                  <div className="w-11 shrink-0 border border-[var(--line)] bg-[var(--bg-deep)] py-1 text-center">
-                    <p className="font-pixel tnum text-xl leading-none text-[var(--green)]">
-                      {String(parseDate(effectiveDate(sub)).getDate()).padStart(2, "0")}
-                    </p>
-                    <p className="mt-0.5 text-[9px] uppercase tracking-wider text-[var(--muted)]">
-                      {parseDate(effectiveDate(sub)).toLocaleDateString("en-IN", {
-                        month: "short",
-                      })}
-                    </p>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{sub.name}</p>
-                    <p className="text-[11px] text-[var(--muted)]">
-                      {relativeDay(days)}
-                      {sub.isTrial ? " · trial ends" : " · renews"}
-                    </p>
-                  </div>
-                  <p className="tnum shrink-0 text-right text-sm">
-                    {money(sub.price)}
-                    <span className="block text-[10px] text-[var(--muted)]">
-                      {CYCLE_SHORT[sub.cycle]}
-                    </span>
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="panel mb-5" aria-labelledby="cancel-title">
-          <div className="flex items-center justify-between px-4 pt-4">
-            <h2 id="cancel-title" className="panel-title">
-              Cancel list
-            </h2>
-            <span className="text-[10px] tracking-[0.12em] text-[var(--muted)]">
-              COST / MONTH
-            </span>
-          </div>
-          <p className="px-4 pt-2 text-xs text-[var(--muted)]">
-            Most expensive first. Drop the top one to save the most.
-          </p>
-          <div className="rule mx-4 mt-3" />
-          {cancelList.length === 0 ? (
-            <p className="px-4 py-5 text-sm text-[var(--muted)]">
-              No active subscriptions. Nothing to cut.
-            </p>
-          ) : (
-            <ol className="divide-y divide-[var(--line)]">
-              {cancelList.map((sub, index) => (
-                <li
-                  key={sub.id}
-                  className={`flex items-center gap-3 px-4 py-3 ${
-                    index === 0 ? "bg-[rgba(255,176,0,0.04)]" : ""
-                  }`}
-                >
-                  <span
-                    className={`font-pixel tnum w-7 text-xl ${
-                      index === 0 ? "text-[var(--amber)]" : "text-[var(--green-dim)]"
+        {tab === "home" && (
+          <div className="space-y-5">
+            <section className="panel flex flex-col items-center px-5 pb-6 pt-7">
+              <div className="ring-wrap">
+                <svg className="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="ringMint" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor="#8ff7d0" />
+                      <stop offset="100%" stopColor="#39dfc0" />
+                    </linearGradient>
+                    <linearGradient id="ringAmber" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor="#ffd08a" />
+                      <stop offset="100%" stopColor="#ffb54d" />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.13)"
+                    strokeWidth="7"
+                  />
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke={ringOver ? "url(#ringAmber)" : "url(#ringMint)"}
+                    strokeWidth="7"
+                    strokeLinecap="round"
+                    strokeDasharray={`${ringArc} ${RING_CIRC}`}
+                    transform="rotate(-90 64 64)"
+                  />
+                </svg>
+                <div className="ring-center">
+                  <p
+                    className={`display tnum text-[2.1rem] leading-none ${
+                      ringOver ? "text-[var(--amber)]" : "text-white"
                     }`}
                   >
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{sub.name}</p>
-                    <p className="text-[11px] text-[var(--muted)]">
-                      {money(sub.price)} {CYCLE_LABEL[sub.cycle]}
-                      {sub.unused ? " · unused" : ""}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p
-                      className={`tnum font-pixel text-xl leading-none ${
-                        index === 0 ? "text-[var(--amber)]" : "text-[var(--green)]"
-                      }`}
-                    >
-                      {money0(monthlyCost(sub))}
-                    </p>
-                    <p className="text-[9px] text-[var(--muted)]">per month</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm shrink-0"
-                    onClick={() => toggleStatus(sub)}
-                    aria-label={`Mark ${sub.name} as cancelled`}
-                  >
-                    DROP
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-
-        {wasted.length > 0 && (
-          <section className="mb-5" aria-label="Wasted money">
-            <div className="alert-card ended flex items-center justify-between gap-3 px-4 py-3.5">
-              <div>
-                <p className="text-[10px] tracking-[0.2em] text-[var(--red)]">
-                  WASTED MONEY
-                </p>
-                <p className="font-pixel tnum mt-0.5 text-2xl leading-none text-[var(--red)]">
-                  {money0(wastedPerMonth)} / mo
-                </p>
-                <p className="mt-1 text-[11px] text-[var(--muted)]">
-                  {wasted.length} active {wasted.length === 1 ? "item" : "items"} you do not
-                  use · {money0(wastedPerMonth * 12)} a year
-                </p>
+                    {ringPct}%
+                  </p>
+                  <p className="text-[11px] text-[var(--muted)]">of budget</p>
+                </div>
               </div>
-              <span className="text-2xl leading-none text-[var(--red)]" aria-hidden>
-                ✖
-              </span>
-            </div>
-          </section>
-        )}
 
-        <section className="mb-6" aria-labelledby="all-title">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 id="all-title" className="panel-title">
-              All entries
-            </h2>
-            <span className="tnum text-[10px] text-[var(--muted)]">
-              {subs.length} TOTAL
-            </span>
-          </div>
-
-          <div
-            className="mb-3 grid grid-cols-4 gap-1 rounded-md border border-[var(--line)] bg-[var(--bg-deep)] p-1"
-            role="group"
-            aria-label="Filter entries"
-          >
-            {FILTERS.map((item) => {
-              const count =
-                item.id === "all"
-                  ? subs.length
-                  : item.id === "active"
-                    ? active.length
-                    : item.id === "trial"
-                      ? trials.length
-                      : subs.length - active.length;
-              const selected = filter === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setFilter(item.id)}
-                  className={`min-h-10 rounded px-1 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
-                    selected
-                      ? "bg-[rgba(51,255,102,0.14)] text-[var(--green)] shadow-[inset_0_0_0_1px_var(--green-dim)]"
-                      : "text-[var(--muted)] hover:text-[var(--green)]"
-                  }`}
-                >
-                  {item.label}
-                  <span className="tnum ml-1 text-[10px] opacity-70">{count}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {visible.length === 0 ? (
-            <div className="panel px-4 py-8 text-center">
-              <p className="font-pixel text-3xl text-[var(--green-dim)]">[ EMPTY ]</p>
-              <p className="mt-2 text-sm text-[var(--muted)]">
-                {subs.length === 0
-                  ? "No entries yet. Add a free trial or a subscription to start."
-                  : "No entries in this filter."}
+              <p className="mt-4 text-sm font-medium text-white">Monthly budget guide</p>
+              <p className="tnum mt-1 text-[13px] text-[var(--muted)]">
+                <span className={ringOver ? "text-[var(--amber)]" : "text-[var(--green)]"}>
+                  {money0(perMonth)}
+                </span>{" "}
+                of {money0(MONTHLY_BUDGET)}
               </p>
-              {subs.length === 0 && (
-                <button type="button" className="btn btn-primary mt-4" onClick={openAdd}>
-                  + Add first entry
-                </button>
+              {ringOver && (
+                <p className="mt-3 rounded-full bg-[rgba(255,181,77,0.12)] px-3 py-1 text-[11px] text-[var(--amber)]">
+                  Past 80% of the guide
+                </p>
               )}
-            </div>
-          ) : (
-            <ul className="space-y-2.5">
-              {visible.map((sub) => {
-                const isCancelled = sub.status === "cancelled";
-                const days = daysUntil(effectiveDate(sub));
-                return (
-                  <li
-                    key={sub.id}
-                    className={`panel p-3.5 ${isCancelled ? "opacity-60" : ""}`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p
-                          className={`truncate text-[15px] font-semibold ${
-                            isCancelled ? "line-through decoration-[var(--muted)]" : ""
-                          }`}
+            </section>
+
+            {warnings.length > 0 && (
+              <section className="space-y-4" aria-label="Trial warnings">
+                {warnings.map((trial) => {
+                  const end = effectiveDate(trial);
+                  const days = daysUntil(end);
+                  const ended = days < 0;
+                  return (
+                    <div
+                      key={trial.id}
+                      className={`alert-card rise p-5 ${ended ? "ended" : ""}`}
+                      role="alert"
+                    >
+                      <p className="text-[11px] font-semibold tracking-[0.16em]">
+                        {ended ? "TRIAL OVER" : "TRIAL ENDING"}
+                      </p>
+                      <p className="display mt-1.5 text-[1.5rem] leading-tight">
+                        {trial.name}
+                      </p>
+                      <p className="tnum mt-1 text-sm">
+                        {whenLabel(days)} · {money(trial.price)}{" "}
+                        {CYCLE_LABEL[trial.cycle]}
+                      </p>
+                      <p className="tnum mt-0.5 text-xs text-[var(--muted)]">
+                        {formatDate(end)}
+                      </p>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className="btn btn-amber btn-sm"
+                          onClick={() => toggleStatus(trial)}
                         >
-                          {sub.name}
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {sub.isTrial && !isCancelled && (
-                            <span className="rounded-sm border border-[var(--amber)] px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[var(--amber)]">
-                              TRIAL
-                            </span>
-                          )}
-                          {sub.unused && !isCancelled && (
-                            <span className="rounded-sm border border-[var(--red)] px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[var(--red)]">
-                              UNUSED
-                            </span>
-                          )}
-                          {isCancelled && (
-                            <span className="rounded-sm border border-[var(--green-dim)] px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[var(--muted)]">
-                              CANCELLED
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="tnum text-[15px] font-semibold">
-                          {money(sub.price)}
-                          <span className="text-[11px] text-[var(--muted)]">
-                            {CYCLE_SHORT[sub.cycle]}
-                          </span>
-                        </p>
-                        <p className="tnum text-[10px] text-[var(--muted)]">
-                          ≈ {money0(monthlyCost(sub))}/mo
-                        </p>
-                      </div>
-                    </div>
-
-                    <p className="mt-2 text-[11px] text-[var(--muted)]">
-                      {isCancelled ? (
-                        <>Cancelled · no charges counted</>
-                      ) : sub.isTrial ? (
-                        <>
-                          Trial ends{" "}
-                          <span className="tnum text-[var(--green-soft)]">
-                            {formatShortDate(effectiveDate(sub))}
-                          </span>
-                          {" · "}
-                          <span
-                            className={
-                              days <= 2 ? "font-semibold text-[var(--amber)]" : ""
-                            }
-                          >
-                            {relativeDay(days)}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          Renews{" "}
-                          <span className="tnum text-[var(--green-soft)]">
-                            {formatDate(effectiveDate(sub))}
-                          </span>
-                          {" · "}
-                          {relativeDay(days)}
-                        </>
-                      )}
-                    </p>
-
-                    <div className="row-actions mt-3">
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => openEdit(sub)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${isCancelled ? "" : "btn-amber"}`}
-                        onClick={() => toggleStatus(sub)}
-                      >
-                        {isCancelled ? "Reactivate" : "Mark cancelled"}
-                      </button>
-                      {confirmDelete === sub.id ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            onClick={() => remove(sub)}
-                            autoFocus
-                          >
-                            Confirm delete
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => setConfirmDelete(null)}
-                          >
-                            Keep
-                          </button>
-                        </>
-                      ) : (
+                          I cancelled it
+                        </button>
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
-                          onClick={() => remove(sub)}
+                          onClick={() => openEdit(trial)}
                         >
-                          Delete
+                          Edit
                         </button>
-                      )}
+                      </div>
                     </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+                  );
+                })}
+              </section>
+            )}
 
-        <footer className="mb-4 border-t border-[var(--line)] pt-4 text-[11px] leading-relaxed text-[var(--muted)]">
-          <p>
-            Data lives in this browser only. No account, no server. Clearing site data
-            erases it.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={loadDemo}>
-              Reload sample data
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${confirmErase ? "btn-danger" : "btn-ghost"}`}
-              onClick={eraseAll}
-            >
-              {confirmErase ? "Tap again to erase" : "Erase all"}
-            </button>
+            {wasted.length > 0 && (
+              <section aria-label="Wasted money">
+                <div className="alert-card ended px-5 py-4">
+                  <p className="text-[11px] font-semibold tracking-[0.16em] text-[var(--red)]">
+                    WASTED MONEY
+                  </p>
+                  <p className="display tnum mt-1.5 text-2xl leading-none">
+                    {money0(wastedPerMonth)} a month
+                  </p>
+                  <p className="tnum mt-2 text-xs text-[var(--muted)]">
+                    {wasted.length} unused {wasted.length === 1 ? "item" : "items"} ·{" "}
+                    {money0(wastedPerMonth * 12)} a year
+                  </p>
+                </div>
+              </section>
+            )}
+
+            <section aria-label="Totals">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="panel px-4 py-4">
+                  <p className="text-[11px] text-[var(--muted)]">Per month</p>
+                  <p className="display tnum mt-2 text-[1.55rem] leading-none text-[var(--green)]">
+                    {money0(perMonth)}
+                  </p>
+                </div>
+                <div className="panel px-4 py-4">
+                  <p className="text-[11px] text-[var(--muted)]">Per year</p>
+                  <p className="display tnum mt-2 text-[1.55rem] leading-none text-[var(--amber)]">
+                    {money0(perYear)}
+                  </p>
+                </div>
+                <div className="panel px-4 py-4">
+                  <p className="text-[11px] text-[var(--muted)]">Active items</p>
+                  <p className="display tnum mt-2 text-[1.55rem] leading-none text-white">
+                    {active.length}
+                  </p>
+                </div>
+                <div className="panel px-4 py-4">
+                  <p className="text-[11px] text-[var(--muted)]">Trials running</p>
+                  <p className="display tnum mt-2 text-[1.55rem] leading-none text-[var(--amber)]">
+                    {trials.length}
+                  </p>
+                </div>
+              </div>
+            </section>
           </div>
-          <p className="mt-4 font-pixel text-sm text-[var(--green-dim)]">
-            SUB GUARD v1.0 · BUILT FOR DAILY LIFE
-          </p>
-        </footer>
+        )}
+
+        {tab === "renews" && (
+          <div className="space-y-5">
+            <section className="panel" aria-labelledby="next-title">
+              <div className="flex items-center justify-between px-5 pt-5">
+                <h2 id="next-title" className="panel-title">
+                  Next 30 days
+                </h2>
+                <span className="tnum text-xs text-[var(--muted)]">
+                  {upcoming.length}
+                </span>
+              </div>
+              <div className="rule mx-5 mt-4" />
+              {upcoming.length === 0 ? (
+                <p className="px-5 py-8 text-sm text-[var(--muted)]">
+                  Nothing renews in the next 30 days.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--line)]">
+                  {upcoming.map(({ sub, days }) => (
+                    <li key={sub.id} className="flex items-center gap-3 px-5 py-4">
+                      <AppIcon name={sub.name} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-white">
+                          {sub.name}
+                        </p>
+                        <p className="tnum text-[11px] text-[var(--muted-2)]">
+                          {formatShortDate(effectiveDate(sub))} · {relativeDay(days)}
+                        </p>
+                      </div>
+                      <p className="display tnum shrink-0 text-right text-[15px] text-white">
+                        {money(sub.price)}
+                        <span className="block text-[10px] text-[var(--muted-2)]">
+                          {CYCLE_SHORT[sub.cycle]}
+                        </span>
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="panel" aria-labelledby="cancel-title">
+              <div className="flex items-center justify-between px-5 pt-5">
+                <h2 id="cancel-title" className="panel-title">
+                  Cancel list
+                </h2>
+                <span className="text-xs text-[var(--muted)]">cost / month</span>
+              </div>
+              <p className="px-5 pt-2 text-xs text-[var(--muted)]">
+                Highest first. Cut the top one to save the most.
+              </p>
+              <div className="rule mx-5 mt-4" />
+              {cancelList.length === 0 ? (
+                <p className="px-5 py-8 text-sm text-[var(--muted)]">
+                  No active subscriptions. Nothing to cut.
+                </p>
+              ) : (
+                <ol className="divide-y divide-[var(--line)]">
+                  {cancelList.map((sub, index) => (
+                    <li key={sub.id} className="flex items-center gap-3 px-5 py-4">
+                      <AppIcon name={sub.name} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-white">
+                          {sub.name}
+                        </p>
+                        <p className="tnum text-[11px] text-[var(--muted-2)]">
+                          {money(sub.price)} {CYCLE_LABEL[sub.cycle]}
+                          {sub.unused ? " · unused" : ""}
+                        </p>
+                      </div>
+                      <p
+                        className={`display tnum shrink-0 text-[17px] leading-none ${
+                          index === 0 ? "text-[var(--amber)]" : "text-[var(--green)]"
+                        }`}
+                      >
+                        {money0(monthlyCost(sub))}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm shrink-0"
+                        onClick={() => toggleStatus(sub)}
+                        aria-label={`Mark ${sub.name} as cancelled`}
+                      >
+                        Drop
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === "all" && (
+          <div className="space-y-5">
+            <section aria-labelledby="all-title">
+              <div className="flex items-center justify-between px-1">
+                <h2 id="all-title" className="panel-title">
+                  All entries
+                </h2>
+                <span className="tnum text-xs text-[var(--muted)]">
+                  {subs.length} total
+                </span>
+              </div>
+
+              <div className="seg mt-4" role="group" aria-label="Filter entries">
+                {FILTERS.map((item) => {
+                  const count =
+                    item.id === "all"
+                      ? subs.length
+                      : item.id === "active"
+                        ? active.length
+                        : item.id === "trial"
+                          ? trials.length
+                          : subs.length - active.length;
+                  const selected = filter === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setFilter(item.id)}
+                      className={`seg-btn ${selected ? "is-on" : ""}`}
+                    >
+                      {item.label}
+                      <span className="tnum ml-1 text-[10px] opacity-70">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {visible.length === 0 ? (
+                <div className="panel mt-4 px-5 py-10 text-center">
+                  <p className="display text-2xl text-[var(--muted-2)]">Nothing here</p>
+                  <p className="mt-2 text-sm text-[var(--muted)]">
+                    {subs.length === 0
+                      ? "Add a free trial or a subscription to start."
+                      : "No entries in this filter."}
+                  </p>
+                  {subs.length === 0 && (
+                    <button type="button" className="btn btn-primary mt-5" onClick={openAdd}>
+                      Add first entry
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <ul className="mt-4 space-y-4">
+                  {visible.map((sub) => {
+                    const isCancelled = sub.status === "cancelled";
+                    const days = daysUntil(effectiveDate(sub));
+                    return (
+                      <li
+                        key={sub.id}
+                        className={`panel p-4 ${isCancelled ? "opacity-60" : ""}`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <AppIcon name={sub.name} size={38} />
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`truncate text-[15px] font-medium ${
+                                isCancelled
+                                  ? "text-[var(--muted)] line-through decoration-[var(--muted-2)]"
+                                  : "text-white"
+                              }`}
+                            >
+                              {sub.name}
+                            </p>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {sub.isTrial && !isCancelled && (
+                                <span className="rounded-full border border-[rgba(255,181,77,0.45)] bg-[rgba(255,181,77,0.12)] px-2 py-0.5 text-[10px] font-medium text-[var(--amber)]">
+                                  Trial
+                                </span>
+                              )}
+                              {sub.unused && !isCancelled && (
+                                <span className="rounded-full border border-[rgba(255,139,139,0.4)] bg-[rgba(255,139,139,0.1)] px-2 py-0.5 text-[10px] font-medium text-[var(--red)]">
+                                  Unused
+                                </span>
+                              )}
+                              {isCancelled && (
+                                <span className="rounded-full border border-[var(--line-strong)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted-2)]">
+                                  Cancelled
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="display tnum text-[15px] text-white">
+                              {money(sub.price)}
+                              <span className="text-[11px] text-[var(--muted-2)]">
+                                {CYCLE_SHORT[sub.cycle]}
+                              </span>
+                            </p>
+                            <p className="tnum text-[10px] text-[var(--muted-2)]">
+                              ≈ {money0(monthlyCost(sub))}/mo
+                            </p>
+                          </div>
+                        </div>
+
+                        <p className="mt-3 pl-[50px] text-[11px] text-[var(--muted-2)]">
+                          {isCancelled ? (
+                            <>Cancelled · no charges counted</>
+                          ) : sub.isTrial ? (
+                            <>
+                              Trial ends{" "}
+                              <span className="tnum text-[var(--green-soft)]">
+                                {formatShortDate(effectiveDate(sub))}
+                              </span>
+                              {" · "}
+                              <span
+                                className={
+                                  days <= 2 ? "font-semibold text-[var(--amber)]" : ""
+                                }
+                              >
+                                {relativeDay(days)}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              Renews{" "}
+                              <span className="tnum text-[var(--green-soft)]">
+                                {formatShortDate(effectiveDate(sub))}
+                              </span>
+                              {" · "}
+                              {relativeDay(days)}
+                            </>
+                          )}
+                        </p>
+
+                        <div className="row-actions mt-3 pl-[50px]">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => openEdit(sub)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${isCancelled ? "" : "btn-amber"}`}
+                            onClick={() => toggleStatus(sub)}
+                          >
+                            {isCancelled ? "Reactivate" : "Mark cancelled"}
+                          </button>
+                          {confirmDelete === sub.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => remove(sub)}
+                                autoFocus
+                              >
+                                Confirm delete
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => setConfirmDelete(null)}
+                              >
+                                Keep
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => remove(sub)}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <footer className="border-t border-[var(--line)] pt-5">
+              <p className="text-xs leading-relaxed text-[var(--muted)]">
+                Data stays in this browser. Clearing site data erases it.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={loadDemo}>
+                  Reload sample data
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${confirmErase ? "btn-danger" : "btn-ghost"}`}
+                  onClick={eraseAll}
+                >
+                  {confirmErase ? "Tap again to erase" : "Erase all"}
+                </button>
+              </div>
+            </footer>
+          </div>
+        )}
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-40">
-        <div className="mx-auto max-w-[560px] bg-gradient-to-t from-[var(--bg)] via-[var(--bg)] to-transparent px-4 pb-[calc(12px+env(safe-area-inset-bottom,0px))] pt-6">
+      <nav className="tabbar" aria-label="Sections">
+        <div className="tabbar-inner">
+          {TABS.map((item) => {
+            const on = tab === item.id;
+            const dot =
+              item.id === "home" ? warnings.length : item.id === "renews" ? upcoming.length : 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={on ? "page" : undefined}
+                onClick={() => setTab(item.id)}
+                className={`tab ${on ? "is-on" : ""}`}
+              >
+                {item.label}
+                {dot > 0 && <span className="tab-count tnum">{dot}</span>}
+              </button>
+            );
+          })}
           <button
             type="button"
-            className="btn btn-primary h-12 w-full text-[13px]"
+            className="fab-add"
             onClick={openAdd}
+            aria-label="Add subscription or trial"
           >
-            + Add subscription or trial
+            +
           </button>
         </div>
-      </div>
+      </nav>
 
       {toast && (
         <div
-          className="rise fixed left-1/2 top-4 z-50 w-[min(90vw,420px)] -translate-x-1/2 rounded border border-[var(--green-dim)] bg-[var(--panel-2)] px-3 py-2 text-center text-xs text-[var(--green)] shadow-[0_0_20px_rgba(0,0,0,0.6)]"
+          className="rise fixed left-1/2 top-4 z-50 w-[min(90vw,420px)] -translate-x-1/2 rounded-full border border-[var(--line-strong)] bg-[rgba(20,22,44,0.9)] px-4 py-2.5 text-center text-xs text-[var(--green)] shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md"
           role="status"
         >
           {toast}
