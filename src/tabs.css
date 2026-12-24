@@ -1,4 +1,4 @@
-/* Bottom tab bar for the three sections. */
+/* Bottom tab bar and the small shared bits for the app shell. */
 
 .tabbar {
   position: fixed;
@@ -37,7 +37,7 @@
   font-weight: 500;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.08s ease;
 }
 .tab:hover {
   color: #ffffff;
@@ -88,4 +88,92 @@
 }
 .fab-add:active {
   transform: scale(0.95);
+}
+
+/* ---------- Trust row ---------- */
+
+.trust-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+}
+.trust-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--line-strong);
+}
+
+.trust-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--teal);
+}
+
+.trust-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.trust-title {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #eef0fa;
+}
+
+.trust-sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 0.69rem;
+  color: var(--muted-2);
+}
+
+.trust-more {
+  flex: none;
+  font-size: 0.68rem;
+  color: var(--green);
+}
+
+/* ---------- Fact list ---------- */
+
+.fact {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.fact-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 2px;
+  color: var(--teal);
+}
+
+/* ---------- Press feedback ---------- */
+
+.tab:active,
+.seg-btn:active,
+.trust-row:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab:active,
+  .seg-btn:active,
+  .trust-row:active {
+    transform: none;
+  }
 }
