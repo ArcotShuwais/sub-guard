@@ -10,10 +10,16 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
 
 ## What it does
 
-- **Three tabs**: Home (ring, trial warnings, wasted money, totals), Renews
-  (next 30 days and the cancel list) and All (entries, filters, data buttons).
-- **Spend ring**: an arc chart shows this month's spend against a ₹2,000 soft
-  budget, with the exact amount under it.
+- **Three tabs**: Home (ring, mascot, trial warnings, wasted money, totals),
+  Renews (next 30 days and the cancel list) and All (entries, filters, data
+  buttons).
+- **Spend ring with your own budget**: the arc shows this month's spend against
+  a monthly budget. Tap the ring or the budget pill to set any amount in rupees.
+  ₹2,000 is the default and the value is saved on the device. The ring and the
+  amber/red warning follow the amount you set.
+- **Mascot**: a small character sits above the ring. It is calm in mint, worried
+  in amber when a trial is near or the budget passes 80%, and alarmed with a
+  sweat drop when a charge is due or the budget is used up.
 - **Trial warnings**: a loud amber card for any trial that ends in 2 days or
   less, with one-tap "I cancelled it" and "Add to calendar".
 - **Quick add**: paste a payment SMS or email line such as `Netflix ₹649/month`
@@ -21,7 +27,8 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
   and date. The same parser runs on text shared to the app from other apps.
 - Edit, mark cancelled / reactivate, delete (with a confirm tap), filter by
   All / Active / Trials / Cancelled.
-- Totals per month and per year, active count, running trials.
+- Totals per month and per year, active count, running trials. Money numbers
+  count up on load, and the ring glides to a new value.
 - **Wasted money**: a running total of active items you marked as unused.
 - **Cancel list**: active items ranked by cost per month, highest first.
 - **Notifications**: a switch on Home asks for permission and shows the state
@@ -40,12 +47,13 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
   the app shell for offline use. The manifest also takes shared text.
 - Autosave to `localStorage`, sample data on first open, and a dark "Glass
   Fintech" look: deep navy background with a purple and teal glow, frosted
-  rounded cards, mint green numbers and a glowing amber warning.
+  rounded cards, mint green numbers and a glowing amber warning. Motion is soft
+  and turns off when the phone asks for reduced motion.
 
 ## Privacy
 
-- Entries and your sound stay in this browser on this device. Nothing is sent to
-  a server.
+- Entries, your budget and your sound stay in this browser on this device.
+  Nothing is sent to a server.
 - No account, no sign-in, no ads, no analytics, no tracking.
 - No third-party scripts, fonts, images or audio. Tones are synthesised on the
   device and the app uses the phone's own font.
@@ -54,7 +62,7 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
   the browser makes from the file on this device.
 - User text is rendered as text by React, never as HTML. Names are capped at 60
   characters. An audio file is only played, never run.
-- Clearing the site's data erases every entry and your sound.
+- Clearing the site's data erases every entry, your budget and your sound.
 
 ## Run it
 
@@ -90,7 +98,8 @@ React.
 
 - Monthly cost is normalised: weekly × 52 ÷ 12, monthly as is, yearly ÷ 12.
 - Prices are in Indian rupees (₹) and use the `en-IN` number format.
-- The ring uses a fixed ₹2,000 monthly guide. It is a label, not a limit.
+- The monthly budget is a label, not a bank limit. It is saved under
+  `subguard.budget` and can be any amount from ₹100 to ₹10,00,000.
 - Reminders need the app installed and notifications allowed. Without a server
   there is no push while the app is closed and the phone has no background
   sync. The calendar file covers that case.
