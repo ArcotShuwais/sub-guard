@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import SubForm from "./SubForm";
 import "./tabs.css";
+import "./alive.css";
 import InfoSheet, { notifyLabel } from "./InfoSheet";
+import BudgetSheet from "./BudgetSheet";
+import Mascot, { type MascotMood } from "./Mascot";
+import { useCountUp } from "./useCountUp";
 import {
   CYCLE_LABEL,
   daysUntil,
   effectiveDate,
   formatDate,
   formatShortDate,
+  loadBudget,
   loadSubs,
   markSeeded,
   money,
@@ -15,6 +20,7 @@ import {
   monthlyCost,
   relativeDay,
   sampleSubs,
+  saveBudget,
   saveSubs,
   wasSeeded,
   type Sub,
@@ -53,8 +59,6 @@ const CYCLE_SHORT: Record<Sub["cycle"], string> = {
   yearly: "/yr",
 };
 
-/** Soft monthly budget used by the ring. It is a guide, not a hard limit. */
-const MONTHLY_BUDGET = 2000;
 const RING_RADIUS = 54;
 const RING_CIRC = 2 * Math.PI * RING_RADIUS;
 
@@ -125,6 +129,24 @@ function ShieldIcon() {
   );
 }
 
+function PencilIcon() {
+  return (
+    <svg
+      width="11"
+      height="11"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 20h4l10-10-4-4L4 16v4z" />
+    </svg>
+  );
+}
+
 function Empty({ line, action, onClick }: { line: string; action: string; onClick: () => void }) {
   return (
     <div className="panel px-5 py-10 text-center">
@@ -161,6 +183,8 @@ export default function App() {
   const [notifyState, setNotifyState] = useState<NotifyState>(() => notificationState());
   const [notifyOn, setNotifyOn] = useState<boolean>(() => readNotifyPref());
   const [infoOpen, setInfoOpen] = useState(false);
+  const [budget, setBudget] = useState<number>(() => loadBudget());
+  const [budgetOpen, setBudgetOpen] = useState(false);
 
   useEffect(() => {
     setStorageBlocked(!saveSubs(subs));
@@ -341,9 +365,22 @@ export default function App() {
     month: "short",
   });
 
-  const ringArc = Math.min(1, perMonth / MONTHLY_BUDGET) * RING_CIRC;
-  const ringPct = Math.round((perMonth / MONTHLY_BUDGET) * 100);
-  const ringOver = perMonth > MONTHLY_BUDGET * 0.8;
+  const ringArc = Math.min(1, perMonth / budget) * RING_CIRC;
+  const ringPct = Math.round((perMonth / budget) * 100);
+  const ringOver = ringPct >= 80;
+  const ringFull = ringPct >= 100;
+  const nearCharge = warnings.some((trial) => daysUntil(effectiveDate(trial)) <= 0);
+  const mood: MascotMood = ringFull || nearCharge ? "alarm" : ringOver ? "worried" : "calm";
+  const shownMonth = useCountUp(perMonth);
+  const shownYear = useCountUp(perYear);
+  const shownPct = useCountUp(ringPct);
+
+  const changeBudget = (next: number) => {
+    setBudget(next);
+    saveBudget(next);
+    setBudgetOpen(false);
+    setToast(`Monthly budget set to ${money0(next)}`);
+  };
 
   const whenLabel = (days: number) =>
     days === 0
@@ -391,63 +428,88 @@ export default function App() {
                 onClick={openAdd}
               />
             ) : (
-              <section className="panel flex flex-col items-center px-5 pb-6 pt-7">
-                <div className="ring-wrap">
-                  <svg className="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
-                    <defs>
-                      <linearGradient id="ringMint" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stopColor="#8ff7d0" />
-                        <stop offset="100%" stopColor="#39dfc0" />
-                      </linearGradient>
-                      <linearGradient id="ringAmber" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0%" stopColor="#ffd08a" />
-                        <stop offset="100%" stopColor="#ffb54d" />
-                      </linearGradient>
-                    </defs>
-                    <circle
-                      cx="64"
-                      cy="64"
-                      r={RING_RADIUS}
-                      fill="none"
-                      stroke="rgba(255,255,255,0.13)"
-                      strokeWidth="7"
-                    />
-                    <circle
-                      cx="64"
-                      cy="64"
-                      r={RING_RADIUS}
-                      fill="none"
-                      stroke={ringOver ? "url(#ringAmber)" : "url(#ringMint)"}
-                      strokeWidth="7"
-                      strokeLinecap="round"
-                      strokeDasharray={`${ringArc} ${RING_CIRC}`}
-                      transform="rotate(-90 64 64)"
-                    />
-                  </svg>
-                  <div className="ring-center">
+              <section>
+                <div
+                  className="panel ring-card flex flex-col items-center px-5 pb-5 pt-5"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Monthly budget ${money0(budget)}. Tap to change it.`}
+                  onClick={() => setBudgetOpen(true)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setBudgetOpen(true);
+                    }
+                  }}
+                >
+                  <Mascot mood={mood} />
+                  <div className="ring-wrap mt-1">
+                    <svg className="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="ringMint" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#8ff7d0" />
+                          <stop offset="100%" stopColor="#39dfc0" />
+                        </linearGradient>
+                        <linearGradient id="ringAmber" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#ffd08a" />
+                          <stop offset="100%" stopColor="#ffb54d" />
+                        </linearGradient>
+                      </defs>
+                      <circle
+                        cx="64"
+                        cy="64"
+                        r={RING_RADIUS}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.13)"
+                        strokeWidth="7"
+                      />
+                      <circle
+                        cx="64"
+                        cy="64"
+                        r={RING_RADIUS}
+                        fill="none"
+                        className="ring-progress"
+                        stroke={ringOver ? "url(#ringAmber)" : "url(#ringMint)"}
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                        strokeDasharray={`${ringArc} ${RING_CIRC}`}
+                        transform="rotate(-90 64 64)"
+                      />
+                    </svg>
+                    <div className="ring-center">
+                      <p
+                        className={`display tnum text-[2.1rem] leading-none ${
+                          ringOver ? "text-[var(--amber)]" : "text-white"
+                        }`}
+                      >
+                        {Math.round(shownPct)}%
+                      </p>
+                      <p className="text-[11px] text-[var(--muted)]">of budget</p>
+                    </div>
+                  </div>
+
+                  <p className="tnum mt-3 text-[13px] text-[var(--muted)]">
+                    <span className={ringOver ? "text-[var(--amber)]" : "text-[var(--green)]"}>
+                      {money0(shownMonth)}
+                    </span>{" "}
+                    of {money0(budget)} a month
+                  </p>
+                  {ringOver && (
                     <p
-                      className={`display tnum text-[2.1rem] leading-none ${
-                        ringOver ? "text-[var(--amber)]" : "text-white"
+                      className={`mt-2 rounded-full px-3 py-1 text-[11px] ${
+                        ringFull
+                          ? "bg-[rgba(255,139,139,0.14)] text-[var(--red)]"
+                          : "bg-[rgba(255,181,77,0.12)] text-[var(--amber)]"
                       }`}
                     >
-                      {ringPct}%
+                      {ringFull ? "Budget used up" : "Past 80% of your budget"}
                     </p>
-                    <p className="text-[11px] text-[var(--muted)]">of budget</p>
-                  </div>
+                  )}
+                  <span className="budget-pill mt-3">
+                    <PencilIcon />
+                    Budget {money0(budget)} · Tap to change
+                  </span>
                 </div>
-
-                <p className="mt-4 text-sm font-medium text-white">Monthly budget guide</p>
-                <p className="tnum mt-1 text-[13px] text-[var(--muted)]">
-                  <span className={ringOver ? "text-[var(--amber)]" : "text-[var(--green)]"}>
-                    {money0(perMonth)}
-                  </span>{" "}
-                  of {money0(MONTHLY_BUDGET)}
-                </p>
-                {ringOver && (
-                  <p className="mt-3 rounded-full bg-[rgba(255,181,77,0.12)] px-3 py-1 text-[11px] text-[var(--amber)]">
-                    Past 80% of the guide
-                  </p>
-                )}
               </section>
             )}
 
@@ -568,13 +630,13 @@ export default function App() {
                 <div className="panel px-4 py-4">
                   <p className="text-[11px] text-[var(--muted)]">Per month</p>
                   <p className="display tnum mt-2 text-[1.55rem] leading-none text-[var(--green)]">
-                    {money0(perMonth)}
+                    {money0(shownMonth)}
                   </p>
                 </div>
                 <div className="panel px-4 py-4">
                   <p className="text-[11px] text-[var(--muted)]">Per year</p>
                   <p className="display tnum mt-2 text-[1.55rem] leading-none text-[var(--amber)]">
-                    {money0(perYear)}
+                    {money0(shownYear)}
                   </p>
                 </div>
                 <div className="panel px-4 py-4">
@@ -941,6 +1003,10 @@ export default function App() {
 
       {infoOpen && (
         <InfoSheet onClose={() => setInfoOpen(false)} notifyState={notifyState} notifyOn={notifyOn} />
+      )}
+
+      {budgetOpen && (
+        <BudgetSheet value={budget} onClose={() => setBudgetOpen(false)} onSave={changeBudget} />
       )}
 
       {form.open && (
