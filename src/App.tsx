@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import SubForm from "./SubForm";
 import "./tabs.css";
+import InfoSheet, { notifyLabel } from "./InfoSheet";
 import {
   CYCLE_LABEL,
   daysUntil,
@@ -18,6 +19,17 @@ import {
   wasSeeded,
   type Sub,
 } from "./lib";
+import {
+  askNotifications,
+  downloadIcs,
+  notificationState,
+  pushReminders,
+  registerPeriodicSync,
+  registerServiceWorker,
+  saveRemindersForWorker,
+  showTestNotification,
+  type NotifyState,
+} from "./notify";
 
 type Filter = "all" | "active" | "trial" | "cancelled";
 type Tab = "home" | "renews" | "all";
@@ -46,6 +58,8 @@ const MONTHLY_BUDGET = 2000;
 const RING_RADIUS = 54;
 const RING_CIRC = 2 * Math.PI * RING_RADIUS;
 
+const NOTIFY_KEY = "subguard.notify";
+
 const ICON_COLORS = [
   "#ff7b72",
   "#5aa9ff",
@@ -64,6 +78,22 @@ function iconColor(name: string): string {
   return ICON_COLORS[hash % ICON_COLORS.length];
 }
 
+function readNotifyPref(): boolean {
+  try {
+    return localStorage.getItem(NOTIFY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeNotifyPref(on: boolean): void {
+  try {
+    localStorage.setItem(NOTIFY_KEY, on ? "1" : "0");
+  } catch {
+    // Storage blocked: the switch still works for this session.
+  }
+}
+
 function AppIcon({ name, size = 40 }: { name: string; size?: number }) {
   return (
     <span
@@ -73,6 +103,36 @@ function AppIcon({ name, size = 40 }: { name: string; size?: number }) {
     >
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>
+  );
+}
+
+function ShieldIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3l7 3v5.5c0 4.2-2.9 7.7-7 8.5-4.1-.8-7-4.3-7-8.5V6l7-3z" />
+      <path d="M9 12l2 2 4-4" />
+    </svg>
+  );
+}
+
+function Empty({ line, action, onClick }: { line: string; action: string; onClick: () => void }) {
+  return (
+    <div className="panel px-5 py-10 text-center">
+      <p className="text-sm leading-relaxed text-[var(--muted)]">{line}</p>
+      <button type="button" className="btn btn-primary mt-4" onClick={onClick}>
+        {action}
+      </button>
+    </div>
   );
 }
 
@@ -89,7 +149,7 @@ function initialSubs(): Sub[] {
 export default function App() {
   const [subs, setSubs] = useState<Sub[]>(initialSubs);
   const [tab, setTab] = useState<Tab>("home");
-  const [form, setForm] = useState<{ open: boolean; editing: Sub | null }>({
+  const [form, setForm] = useState<{ open: boolean; editing: Sub | null; prefill?: string }>({
     open: false,
     editing: null,
   });
@@ -98,6 +158,9 @@ export default function App() {
   const [confirmErase, setConfirmErase] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [storageBlocked, setStorageBlocked] = useState(false);
+  const [notifyState, setNotifyState] = useState<NotifyState>(() => notificationState());
+  const [notifyOn, setNotifyOn] = useState<boolean>(() => readNotifyPref());
+  const [infoOpen, setInfoOpen] = useState(false);
 
   useEffect(() => {
     setStorageBlocked(!saveSubs(subs));
@@ -105,7 +168,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2400);
+    const timer = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -114,6 +177,28 @@ export default function App() {
     const timer = window.setTimeout(() => setConfirmDelete(null), 4000);
     return () => window.clearTimeout(timer);
   }, [confirmDelete]);
+
+  // Start the app: service worker, shared text, notification state.
+  useEffect(() => {
+    setNotifyState(notificationState());
+    void registerServiceWorker();
+
+    const params = new URLSearchParams(window.location.search);
+    const shared = [params.get("text"), params.get("title"), params.get("url")]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    if (shared) {
+      setForm({ open: true, editing: null, prefill: shared });
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  // Keep reminders ready for the service worker, and show them here.
+  useEffect(() => {
+    void saveRemindersForWorker(subs);
+    if (notifyOn && notifyState === "granted") void pushReminders(subs);
+  }, [subs, notifyOn, notifyState]);
 
   const active = useMemo(() => subs.filter((s) => s.status === "active"), [subs]);
   const trials = useMemo(() => active.filter((s) => s.isTrial), [active]);
@@ -215,6 +300,41 @@ export default function App() {
     setToast("All data erased");
   };
 
+  const toggleNotifications = async () => {
+    if (notifyState === "unsupported") {
+      setToast("This browser has no notifications");
+      return;
+    }
+    if (notifyState === "granted" && notifyOn) {
+      setNotifyOn(false);
+      writeNotifyPref(false);
+      setToast("Reminders off");
+      return;
+    }
+    const next = await askNotifications();
+    setNotifyState(next);
+    if (next === "granted") {
+      setNotifyOn(true);
+      writeNotifyPref(true);
+      await registerServiceWorker();
+      const daily = await registerPeriodicSync();
+      await saveRemindersForWorker(subs);
+      await pushReminders(subs);
+      setToast(daily ? "Reminders on · daily check allowed" : "Reminders on");
+      return;
+    }
+    if (next === "blocked") {
+      setToast("Blocked in browser settings");
+      return;
+    }
+    setToast("Permission not given");
+  };
+
+  const testNotification = async () => {
+    const shown = await showTestNotification();
+    setToast(shown ? "Test notification sent" : "Could not show a notification");
+  };
+
   const today = new Date().toLocaleDateString("en-IN", {
     weekday: "short",
     day: "2-digit",
@@ -236,9 +356,9 @@ export default function App() {
 
   return (
     <div className="min-h-dvh">
-      <div className="mx-auto w-full max-w-[560px] px-5 pb-[calc(88px+env(safe-area-inset-bottom,0px))]">
-        <header className="pt-6 pb-5">
-          <div className="flex items-start justify-between gap-3">
+      <div className="mx-auto w-full max-w-[560px] px-4 pb-[calc(88px+env(safe-area-inset-bottom,0px))]">
+        <header className="pt-6 pb-4">
+          <div className="flex items-start justify-between gap-3 px-1">
             <div>
               <p className="kicker">Daily money guard</p>
               <h1 className="brand-title mt-1.5">Sub Guard</h1>
@@ -246,72 +366,90 @@ export default function App() {
             <p className="tnum pt-1 text-[11px] text-[var(--muted-2)]">{today}</p>
           </div>
           {storageBlocked && (
-            <p className="mt-3 text-xs text-[var(--red)]">
+            <p className="mt-3 px-1 text-xs text-[var(--red)]">
               Storage is blocked. Changes will not survive a reload.
             </p>
           )}
+          <button type="button" className="trust-row mt-4" onClick={() => setInfoOpen(true)}>
+            <span className="trust-icon">
+              <ShieldIcon />
+            </span>
+            <span className="trust-copy">
+              <span className="trust-title">Private by design</span>
+              <span className="trust-sub">Local only · No account · Works offline</span>
+            </span>
+            <span className="trust-more">Details</span>
+          </button>
         </header>
 
         {tab === "home" && (
-          <div className="space-y-5">
-            <section className="panel flex flex-col items-center px-5 pb-6 pt-7">
-              <div className="ring-wrap">
-                <svg className="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="ringMint" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stopColor="#8ff7d0" />
-                      <stop offset="100%" stopColor="#39dfc0" />
-                    </linearGradient>
-                    <linearGradient id="ringAmber" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stopColor="#ffd08a" />
-                      <stop offset="100%" stopColor="#ffb54d" />
-                    </linearGradient>
-                  </defs>
-                  <circle
-                    cx="64"
-                    cy="64"
-                    r={RING_RADIUS}
-                    fill="none"
-                    stroke="rgba(255,255,255,0.13)"
-                    strokeWidth="7"
-                  />
-                  <circle
-                    cx="64"
-                    cy="64"
-                    r={RING_RADIUS}
-                    fill="none"
-                    stroke={ringOver ? "url(#ringAmber)" : "url(#ringMint)"}
-                    strokeWidth="7"
-                    strokeLinecap="round"
-                    strokeDasharray={`${ringArc} ${RING_CIRC}`}
-                    transform="rotate(-90 64 64)"
-                  />
-                </svg>
-                <div className="ring-center">
-                  <p
-                    className={`display tnum text-[2.1rem] leading-none ${
-                      ringOver ? "text-[var(--amber)]" : "text-white"
-                    }`}
-                  >
-                    {ringPct}%
-                  </p>
-                  <p className="text-[11px] text-[var(--muted)]">of budget</p>
+          <div className="space-y-4">
+            {subs.length === 0 ? (
+              <Empty
+                line="No entries yet. Add a trial or a subscription to see your monthly spend."
+                action="Add first entry"
+                onClick={openAdd}
+              />
+            ) : (
+              <section className="panel flex flex-col items-center px-5 pb-6 pt-7">
+                <div className="ring-wrap">
+                  <svg className="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="ringMint" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#8ff7d0" />
+                        <stop offset="100%" stopColor="#39dfc0" />
+                      </linearGradient>
+                      <linearGradient id="ringAmber" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#ffd08a" />
+                        <stop offset="100%" stopColor="#ffb54d" />
+                      </linearGradient>
+                    </defs>
+                    <circle
+                      cx="64"
+                      cy="64"
+                      r={RING_RADIUS}
+                      fill="none"
+                      stroke="rgba(255,255,255,0.13)"
+                      strokeWidth="7"
+                    />
+                    <circle
+                      cx="64"
+                      cy="64"
+                      r={RING_RADIUS}
+                      fill="none"
+                      stroke={ringOver ? "url(#ringAmber)" : "url(#ringMint)"}
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      strokeDasharray={`${ringArc} ${RING_CIRC}`}
+                      transform="rotate(-90 64 64)"
+                    />
+                  </svg>
+                  <div className="ring-center">
+                    <p
+                      className={`display tnum text-[2.1rem] leading-none ${
+                        ringOver ? "text-[var(--amber)]" : "text-white"
+                      }`}
+                    >
+                      {ringPct}%
+                    </p>
+                    <p className="text-[11px] text-[var(--muted)]">of budget</p>
+                  </div>
                 </div>
-              </div>
 
-              <p className="mt-4 text-sm font-medium text-white">Monthly budget guide</p>
-              <p className="tnum mt-1 text-[13px] text-[var(--muted)]">
-                <span className={ringOver ? "text-[var(--amber)]" : "text-[var(--green)]"}>
-                  {money0(perMonth)}
-                </span>{" "}
-                of {money0(MONTHLY_BUDGET)}
-              </p>
-              {ringOver && (
-                <p className="mt-3 rounded-full bg-[rgba(255,181,77,0.12)] px-3 py-1 text-[11px] text-[var(--amber)]">
-                  Past 80% of the guide
+                <p className="mt-4 text-sm font-medium text-white">Monthly budget guide</p>
+                <p className="tnum mt-1 text-[13px] text-[var(--muted)]">
+                  <span className={ringOver ? "text-[var(--amber)]" : "text-[var(--green)]"}>
+                    {money0(perMonth)}
+                  </span>{" "}
+                  of {money0(MONTHLY_BUDGET)}
                 </p>
-              )}
-            </section>
+                {ringOver && (
+                  <p className="mt-3 rounded-full bg-[rgba(255,181,77,0.12)] px-3 py-1 text-[11px] text-[var(--amber)]">
+                    Past 80% of the guide
+                  </p>
+                )}
+              </section>
+            )}
 
             {warnings.length > 0 && (
               <section className="space-y-4" aria-label="Trial warnings">
@@ -328,16 +466,11 @@ export default function App() {
                       <p className="text-[11px] font-semibold tracking-[0.16em]">
                         {ended ? "TRIAL OVER" : "TRIAL ENDING"}
                       </p>
-                      <p className="display mt-1.5 text-[1.5rem] leading-tight">
-                        {trial.name}
-                      </p>
+                      <p className="display mt-1.5 text-[1.5rem] leading-tight">{trial.name}</p>
                       <p className="tnum mt-1 text-sm">
-                        {whenLabel(days)} · {money(trial.price)}{" "}
-                        {CYCLE_LABEL[trial.cycle]}
+                        {whenLabel(days)} · {money(trial.price)} {CYCLE_LABEL[trial.cycle]}
                       </p>
-                      <p className="tnum mt-0.5 text-xs text-[var(--muted)]">
-                        {formatDate(end)}
-                      </p>
+                      <p className="tnum mt-0.5 text-xs text-[var(--muted)]">{formatDate(end)}</p>
                       <div className="mt-4 flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -353,12 +486,54 @@ export default function App() {
                         >
                           Edit
                         </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => downloadIcs(trial)}
+                        >
+                          Add to calendar
+                        </button>
                       </div>
                     </div>
                   );
                 })}
               </section>
             )}
+
+            <section className="panel px-5 py-4" aria-labelledby="notify-title">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 id="notify-title" className="text-sm font-medium text-white">
+                    Notifications
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+                    {notifyLabel(notifyState, notifyOn)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={notifyState === "granted" && notifyOn}
+                  aria-label="Notifications"
+                  className="switch"
+                  onClick={toggleNotifications}
+                  disabled={notifyState === "unsupported"}
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+              <p className="mt-3 text-[11px] leading-relaxed text-[var(--muted-2)]">
+                A trial ending in 2 days, or a charge today. Reminders come from this app on this
+                phone. There is no server.
+              </p>
+              {notifyState === "granted" && notifyOn && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={testNotification}>
+                    Send a test
+                  </button>
+                </div>
+              )}
+            </section>
 
             {wasted.length > 0 && (
               <section aria-label="Wasted money">
@@ -409,30 +584,29 @@ export default function App() {
         )}
 
         {tab === "renews" && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <section className="panel" aria-labelledby="next-title">
               <div className="flex items-center justify-between px-5 pt-5">
                 <h2 id="next-title" className="panel-title">
                   Next 30 days
                 </h2>
-                <span className="tnum text-xs text-[var(--muted)]">
-                  {upcoming.length}
-                </span>
+                <span className="tnum text-xs text-[var(--muted)]">{upcoming.length}</span>
               </div>
               <div className="rule mx-5 mt-4" />
               {upcoming.length === 0 ? (
-                <p className="px-5 py-8 text-sm text-[var(--muted)]">
-                  Nothing renews in the next 30 days.
-                </p>
+                <div className="px-5 py-8 text-center">
+                  <p className="text-sm text-[var(--muted)]">Nothing renews in the next 30 days.</p>
+                  <button type="button" className="btn btn-sm mt-3" onClick={openAdd}>
+                    Add an entry
+                  </button>
+                </div>
               ) : (
                 <ul className="divide-y divide-[var(--line)]">
                   {upcoming.map(({ sub, days }) => (
                     <li key={sub.id} className="flex items-center gap-3 px-5 py-4">
                       <AppIcon name={sub.name} />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-white">
-                          {sub.name}
-                        </p>
+                        <p className="truncate text-sm font-medium text-white">{sub.name}</p>
                         <p className="tnum text-[11px] text-[var(--muted-2)]">
                           {formatShortDate(effectiveDate(sub))} · {relativeDay(days)}
                         </p>
@@ -461,7 +635,7 @@ export default function App() {
               </p>
               <div className="rule mx-5 mt-4" />
               {cancelList.length === 0 ? (
-                <p className="px-5 py-8 text-sm text-[var(--muted)]">
+                <p className="px-5 py-8 text-center text-sm text-[var(--muted)]">
                   No active subscriptions. Nothing to cut.
                 </p>
               ) : (
@@ -470,9 +644,7 @@ export default function App() {
                     <li key={sub.id} className="flex items-center gap-3 px-5 py-4">
                       <AppIcon name={sub.name} />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-white">
-                          {sub.name}
-                        </p>
+                        <p className="truncate text-sm font-medium text-white">{sub.name}</p>
                         <p className="tnum text-[11px] text-[var(--muted-2)]">
                           {money(sub.price)} {CYCLE_LABEL[sub.cycle]}
                           {sub.unused ? " · unused" : ""}
@@ -502,15 +674,13 @@ export default function App() {
         )}
 
         {tab === "all" && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <section aria-labelledby="all-title">
               <div className="flex items-center justify-between px-1">
                 <h2 id="all-title" className="panel-title">
                   All entries
                 </h2>
-                <span className="tnum text-xs text-[var(--muted)]">
-                  {subs.length} total
-                </span>
+                <span className="tnum text-xs text-[var(--muted)]">{subs.length} total</span>
               </div>
 
               <div className="seg mt-4" role="group" aria-label="Filter entries">
@@ -540,18 +710,19 @@ export default function App() {
               </div>
 
               {visible.length === 0 ? (
-                <div className="panel mt-4 px-5 py-10 text-center">
-                  <p className="display text-2xl text-[var(--muted-2)]">Nothing here</p>
-                  <p className="mt-2 text-sm text-[var(--muted)]">
-                    {subs.length === 0
-                      ? "Add a free trial or a subscription to start."
-                      : "No entries in this filter."}
-                  </p>
-                  {subs.length === 0 && (
-                    <button type="button" className="btn btn-primary mt-5" onClick={openAdd}>
-                      Add first entry
-                    </button>
-                  )}
+                <div className="mt-4">
+                  <Empty
+                    line={
+                      subs.length === 0
+                        ? "No entries yet. Add a free trial or a subscription to start."
+                        : "No entries in this filter."
+                    }
+                    action={subs.length === 0 ? "Add first entry" : "Show all entries"}
+                    onClick={() => {
+                      if (subs.length === 0) openAdd();
+                      else setFilter("all");
+                    }}
+                  />
                 </div>
               ) : (
                 <ul className="mt-4 space-y-4">
@@ -559,10 +730,7 @@ export default function App() {
                     const isCancelled = sub.status === "cancelled";
                     const days = daysUntil(effectiveDate(sub));
                     return (
-                      <li
-                        key={sub.id}
-                        className={`panel p-4 ${isCancelled ? "opacity-60" : ""}`}
-                      >
+                      <li key={sub.id} className={`panel p-4 ${isCancelled ? "opacity-60" : ""}`}>
                         <div className="flex items-start justify-between gap-3">
                           <AppIcon name={sub.name} size={38} />
                           <div className="min-w-0 flex-1">
@@ -617,9 +785,7 @@ export default function App() {
                               </span>
                               {" · "}
                               <span
-                                className={
-                                  days <= 2 ? "font-semibold text-[var(--amber)]" : ""
-                                }
+                                className={days <= 2 ? "font-semibold text-[var(--amber)]" : ""}
                               >
                                 {relativeDay(days)}
                               </span>
@@ -637,11 +803,7 @@ export default function App() {
                         </p>
 
                         <div className="row-actions mt-3 pl-[50px]">
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => openEdit(sub)}
-                          >
+                          <button type="button" className="btn btn-sm" onClick={() => openEdit(sub)}>
                             Edit
                           </button>
                           <button
@@ -651,6 +813,15 @@ export default function App() {
                           >
                             {isCancelled ? "Reactivate" : "Mark cancelled"}
                           </button>
+                          {!isCancelled && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => downloadIcs(sub)}
+                            >
+                              Calendar
+                            </button>
+                          )}
                           {confirmDelete === sub.id ? (
                             <>
                               <button
@@ -701,6 +872,13 @@ export default function App() {
                 >
                   {confirmErase ? "Tap again to erase" : "Erase all"}
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setInfoOpen(true)}
+                >
+                  Privacy
+                </button>
               </div>
             </footer>
           </div>
@@ -712,7 +890,11 @@ export default function App() {
           {TABS.map((item) => {
             const on = tab === item.id;
             const dot =
-              item.id === "home" ? warnings.length : item.id === "renews" ? upcoming.length : 0;
+              item.id === "home"
+                ? warnings.length
+                : item.id === "renews"
+                  ? upcoming.length
+                  : 0;
             return (
               <button
                 key={item.id}
@@ -746,9 +928,14 @@ export default function App() {
         </div>
       )}
 
+      {infoOpen && (
+        <InfoSheet onClose={() => setInfoOpen(false)} notifyState={notifyState} notifyOn={notifyOn} />
+      )}
+
       {form.open && (
         <SubForm
           initial={form.editing}
+          prefill={form.prefill}
           onSave={handleSave}
           onClose={() => setForm({ open: false, editing: null })}
         />
