@@ -1,0 +1,233 @@
+/** Read a payment message or SMS into a draft sub. Local only, no network. */
+
+export type Cycle = "weekly" | "monthly" | "yearly";
+
+export interface ParsedDraft {
+  name: string;
+  price: number;
+  cycle: Cycle;
+  /** YYYY-MM-DD or null when the text has no date. */
+  date: string | null;
+  isTrial: boolean;
+}
+
+export type ParseResult =
+  | { ok: true; draft: ParsedDraft; matched: string }
+  | { ok: false; reason: string };
+
+const MONTHS: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  sept: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
+};
+
+function toIso(y: number, m: number, d: number): string | null {
+  const year = y < 100 ? 2000 + y : y;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const date = new Date(year, m - 1, d);
+  if (date.getMonth() !== m - 1 || date.getDate() !== d) return null;
+  return `${year}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function startOfToday(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function isoIn(days: number): string {
+  const d = startOfToday();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate(),
+  ).padStart(2, "0")}`;
+}
+
+/** Pick a date out of free text. Year is filled in when the text has none. */
+export function findDate(text: string): string | null {
+  let m = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+  if (m) return toIso(Number(m[1]), Number(m[2]), Number(m[3]));
+
+  m = text.match(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\b/);
+  if (m) {
+    const iso = toIso(Number(m[3]), Number(m[2]), Number(m[1]));
+    if (iso) return iso;
+  }
+
+  m = text.match(
+    /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\.?,?\s*(\d{4})?/i,
+  );
+  if (m) {
+    const day = Number(m[1]);
+    const month = MONTHS[m[2].toLowerCase()];
+    const iso = m[3] ? toIso(Number(m[3]), month, day) : guessYear(month, day);
+    if (iso) return iso;
+  }
+
+  m = text.match(
+    /\b(jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(\d{4})?/i,
+  );
+  if (m) {
+    const month = MONTHS[m[1].toLowerCase()];
+    const day = Number(m[2]);
+    const iso = m[3] ? toIso(Number(m[3]), month, day) : guessYear(month, day);
+    if (iso) return iso;
+  }
+
+  if (/\btomorrow\b/i.test(text)) return isoIn(1);
+  if (/\btoday\b/i.test(text)) return isoIn(0);
+
+  m = text.match(/\bin\s+(\d{1,2})\s+days?\b/i);
+  if (m) return isoIn(Number(m[1]));
+
+  return null;
+}
+
+/** A day and month with no year: use this year, or next year if it just passed. */
+function guessYear(month: number, day: number): string | null {
+  const today = startOfToday();
+  const thisYear = toIso(today.getFullYear(), month, day);
+  if (!thisYear) return null;
+  const date = new Date(`${thisYear}T00:00:00`);
+  const gap = date.getTime() - today.getTime();
+  if (gap < -26 * 86_400_000) return toIso(today.getFullYear() + 1, month, day);
+  return thisYear;
+}
+
+function findPrice(text: string): number | null {
+  const before = text.match(/(?:₹|rs\.?|inr)\s*([\d][\d,]*(?:\.\d{1,2})?)/i);
+  const after = text.match(/([\d][\d,]*(?:\.\d{1,2})?)\s*(?:₹|rs\b|inr\b)/i);
+  // "GamePass Lite 279 pm": a bare number next to a cycle word is still a price.
+  const besideCycle = text.match(
+    /([\d][\d,]*(?:\.\d{1,2})?)\s*(?:\/?\s*(?:month|mo|year|yr|week|wk|pm)\b)/i,
+  );
+  const raw = before?.[1] ?? after?.[1] ?? besideCycle?.[1];
+  if (!raw) return null;
+  const value = Number(raw.replace(/,/g, ""));
+  if (!Number.isFinite(value)) return null;
+  return value;
+}
+
+function findCycle(text: string): Cycle {
+  if (/(?:per|a|each)\s+(?:year|annum)\b|\byearly\b|\bannual(?:ly)?\b|\/year\b|\/yr\b/i.test(text)) {
+    return "yearly";
+  }
+  if (/(?:per|a|each)\s+week\b|\bweekly\b|\/week\b|\/wk\b/i.test(text)) {
+    return "weekly";
+  }
+  return "monthly";
+}
+
+const LEADING_NOISE =
+  /^(?:hi|hello|hey|fyi|update|notice|alert|you(?:'ve| have)?|your|thank you for|thanks for|payment to|payment for|payment|receipt from|receipt for|receipt|invoice from|invoice|order|charged by|charged|auto-?pay for|autopay for|subscription for|subscription|renewal for|reminder|confirmation for)\b[\s:,-]*/i;
+
+const TRAILING_NOISE =
+  /[\s:,.–-]*\b(?:subscription|plan|membership|renewal|renewals|was|were|is|are|will|be|been|charged|charge|renews|renew|for|on|at|from|by|and|to|auto-?pay|autopay|payment|trial|free|ends|end|ended|started|starting|due|today|tomorrow|now|has|have)\b\.?$/i;
+
+function cleanName(raw: string): string {
+  let name = raw.replace(/\s+/g, " ").trim();
+  const firstSegment = name.split(/[·|;()\[\]]|\s[-–]\s/)[0];
+  if (firstSegment && /[a-z]/i.test(firstSegment)) name = firstSegment;
+
+  name = name
+    .replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, " ")
+    .replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, " ")
+    .replace(
+      /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\.?,?\s*\d{0,4}/gi,
+      " ",
+    )
+    .replace(
+      /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s*\d{0,4}/gi,
+      " ",
+    )
+    .replace(/\b(?:free\s+)?trial\b[\s\S]*$/i, " ")
+    .replace(/\b(?:ends?|ending|expires?|charged|charges?)\b[\s\S]*$/i, " ")
+    .replace(/(?:₹|rs\.?|inr)\s*[\d][\d,]*(?:\.\d{1,2})?/gi, " ")
+    .replace(/[\d][\d,]*(?:\.\d{1,2})?\s*(?:₹|rs\.?|inr)\b/gi, " ")
+    .replace(
+      /\b(?:per|\/) ?(?:month|mo|year|yr|week|wk|annum)\b|\b(?:monthly|yearly|weekly|annual(?:ly)?|pm|p\.m\.?)\b/gi,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+
+  for (let i = 0; i < 6; i += 1) {
+    const next = name.replace(LEADING_NOISE, "").trim();
+    if (next === name) break;
+    name = next;
+  }
+
+  const beforeLength = name.length;
+  for (let i = 0; i < 8; i += 1) {
+    const next = name.replace(TRAILING_NOISE, "").trim();
+    if (next === name) break;
+    name = next;
+  }
+  if (!name && beforeLength > 0) name = raw.trim().split(/\s+/).slice(0, 1).join(" ");
+
+  name = name
+    .replace(/\s+\d[\d,]*(?:\.\d{1,2})?\s*$/, " ")
+    .replace(/^[\s:,.–-]+|[\s:,.–-]+$/g, "");
+  return name.slice(0, 60);
+}
+
+/** Turn "Netflix ₹649/month" or a bank SMS line into a draft. */
+export function parseMessage(input: string): ParseResult {
+  const text = input.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+  if (text.length < 3) return { ok: false, reason: "Paste a message with a name and a price." };
+
+  const isTrial = /\b(?:free\s+)?trial\b|\btrial\s+(?:ends?|period)\b/i.test(text);
+  const price = findPrice(text);
+  const date = findDate(text);
+
+  if (price === null && !isTrial) {
+    return {
+      ok: false,
+      reason: "I could not find a price. Add one like ₹649 or Rs 649, then try again.",
+    };
+  }
+
+  const moneyMatch =
+    text.match(/(?:₹|rs\.?|inr)\s*[\d][\d,]*(?:\.\d{1,2})?/i) ??
+    text.match(/[\d][\d,]*(?:\.\d{1,2})?\s*(?:₹|rs\b|inr\b)/i);
+
+  const head = moneyMatch ? text.slice(0, moneyMatch.index ?? text.length) : text;
+  const tail = moneyMatch
+    ? text.slice((moneyMatch.index ?? 0) + moneyMatch[0].length)
+    : "";
+
+  // "... INR 99 debited for NewsDose Daily" names the service after "for".
+  const forPart = tail.match(/\bfor\s+(.{2,80})$/i)?.[1] ?? "";
+  let name = forPart ? cleanName(forPart) : "";
+  if (!name) name = cleanName(head);
+  if (!name) name = cleanName(text);
+  if (/^(?:of|the|a|an|and|on|to|at|in)$/i.test(name)) name = cleanName(text);
+
+  if (!name || name.length < 2) {
+    return {
+      ok: false,
+      reason: "I could not find the service name. Type it in the name field.",
+    };
+  }
+
+  return {
+    ok: true,
+    matched: moneyMatch ? moneyMatch[0] : "trial",
+    draft: {
+      name,
+      price: price === null ? 0 : price,
+      cycle: findCycle(text),
+      date,
+      isTrial,
+    },
+  };
+}
