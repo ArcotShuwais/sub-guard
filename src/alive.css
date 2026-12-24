@@ -138,6 +138,11 @@
   }
 }
 
+/* An extra budget widget is not part of this app: hide it if a host adds one. */
+[data-budget-ring] {
+  display: none !important;
+}
+
 .budget-input {
   display: flex;
   align-items: center;
