@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isoIn, type Cycle, type Status, type Sub, uid } from "./lib";
+import { parseMessage } from "./parse";
 
 interface Props {
   initial: Sub | null;
   onSave: (sub: Sub) => void;
   onClose: () => void;
+  /** Text shared into the app, or pasted before the form opened. */
+  prefill?: string | null;
 }
 
 interface Draft {
@@ -16,6 +19,8 @@ interface Draft {
   trialEnd: string;
   unused: boolean;
 }
+
+const MAX_NAME = 60;
 
 function draftFrom(sub: Sub | null): Draft {
   if (sub) {
@@ -40,9 +45,11 @@ function draftFrom(sub: Sub | null): Draft {
   };
 }
 
-export default function SubForm({ initial, onSave, onClose }: Props) {
+export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
   const [draft, setDraft] = useState<Draft>(() => draftFrom(initial));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [paste, setPaste] = useState(prefill ?? "");
+  const [parsed, setParsed] = useState<{ ok: boolean; message: string } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const editing = initial !== null;
 
@@ -54,6 +61,34 @@ export default function SubForm({ initial, onSave, onClose }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const read = (text: string) => {
+    const result = parseMessage(text);
+    if (!result.ok) {
+      setParsed({ ok: false, message: result.reason });
+      return;
+    }
+    setDraft((d) => ({
+      ...d,
+      name: result.draft.name.slice(0, MAX_NAME),
+      price: String(result.draft.price),
+      cycle: result.draft.cycle,
+      isTrial: result.draft.isTrial,
+      trialEnd: result.draft.date ?? d.trialEnd,
+      nextRenewal: result.draft.date ?? d.nextRenewal,
+    }));
+    setErrors({});
+    setParsed({
+      ok: true,
+      message: "Filled from the message. Check the fields, then save.",
+    });
+  };
+
+  useEffect(() => {
+    if (prefill && prefill.trim().length > 2) read(prefill);
+    // Run once for the shared text that opened the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
     if (errors[key]) setErrors((e) => ({ ...e, [key]: "" }));
@@ -62,7 +97,7 @@ export default function SubForm({ initial, onSave, onClose }: Props) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const next: Record<string, string> = {};
-    const name = draft.name.trim();
+    const name = draft.name.trim().slice(0, MAX_NAME);
     const price = Number(draft.price);
 
     if (!name) next.name = "Give it a name.";
@@ -100,12 +135,7 @@ export default function SubForm({ initial, onSave, onClose }: Props) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div
-        className="sheet rise"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="form-title"
-      >
+      <div className="sheet rise" role="dialog" aria-modal="true" aria-labelledby="form-title">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-4 py-3">
           <h2 id="form-title" className="panel-title">
             {editing ? "Edit entry" : "New entry"}
@@ -116,11 +146,55 @@ export default function SubForm({ initial, onSave, onClose }: Props) {
             onClick={onClose}
             aria-label="Close form"
           >
-            CLOSE ✕
+            Close
           </button>
         </div>
 
         <form onSubmit={submit} noValidate className="space-y-4 px-4 py-4">
+          {!editing && (
+            <details className="panel px-4 py-3" open={Boolean(prefill)}>
+              <summary className="cursor-pointer text-sm font-medium text-[var(--green)]">
+                Paste a payment message
+              </summary>
+              <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
+                Paste a bank SMS or an email line. I read the name, price, cycle and date.
+              </p>
+              <textarea
+                className="field mt-3"
+                rows={3}
+                maxLength={600}
+                value={paste}
+                onChange={(e) => {
+                  setPaste(e.target.value);
+                  setParsed(null);
+                }}
+                placeholder="Netflix ₹649/month"
+                aria-label="Payment message"
+              />
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => read(paste)}
+                  disabled={paste.trim().length < 3}
+                >
+                  Read text
+                </button>
+                <span className="text-[11px] text-[var(--muted-2)]">Read on this device</span>
+              </div>
+              {parsed && (
+                <p
+                  className={`mt-2 text-xs leading-relaxed ${
+                    parsed.ok ? "text-[var(--green)]" : "text-[var(--red)]"
+                  }`}
+                  role="status"
+                >
+                  {parsed.message}
+                </p>
+              )}
+            </details>
+          )}
+
           <div>
             <label className="field-label" htmlFor="name">
               Service name
@@ -128,13 +202,13 @@ export default function SubForm({ initial, onSave, onClose }: Props) {
             <input
               id="name"
               ref={nameRef}
-              autoFocus
+              autoFocus={!prefill}
               className="field"
               placeholder="StreamNow, Cloudbox, Gym app…"
               value={draft.name}
               onChange={(e) => set("name", e.target.value)}
               aria-invalid={Boolean(errors.name)}
-              maxLength={60}
+              maxLength={MAX_NAME}
             />
             {errors.name && <p className="mt-1 text-xs text-[var(--red)]">{errors.name}</p>}
           </div>
@@ -156,9 +230,7 @@ export default function SubForm({ initial, onSave, onClose }: Props) {
                 onChange={(e) => set("price", e.target.value)}
                 aria-invalid={Boolean(errors.price)}
               />
-              {errors.price && (
-                <p className="mt-1 text-xs text-[var(--red)]">{errors.price}</p>
-              )}
+              {errors.price && <p className="mt-1 text-xs text-[var(--red)]">{errors.price}</p>}
             </div>
             <div>
               <label className="field-label" htmlFor="cycle">
@@ -194,11 +266,11 @@ export default function SubForm({ initial, onSave, onClose }: Props) {
             )}
           </div>
 
-          <div className="panel px-3 py-3">
+          <div className="panel px-4 py-3">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-[var(--amber)]">Free trial</p>
-                <p className="text-xs text-[var(--muted)]">Get a loud warning before it charges.</p>
+                <p className="text-xs text-[var(--muted)]">Warn me before it charges.</p>
               </div>
               <button
                 type="button"
@@ -229,7 +301,7 @@ export default function SubForm({ initial, onSave, onClose }: Props) {
                   <p className="mt-1 text-xs text-[var(--red)]">{errors.trialEnd}</p>
                 )}
                 <p className="mt-2 text-xs text-[var(--muted)]">
-                  Prices count from the trial end date. The renewal date is set to this day.
+                  Prices count from the trial end date.
                 </p>
               </div>
             )}
