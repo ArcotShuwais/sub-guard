@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { NotifyState } from "./notify";
+import SoundSetting from "./SoundPicker";
 
 export function notifyLabel(state: NotifyState, on: boolean): string {
   if (state === "unsupported") return "This browser has no notifications.";
@@ -89,7 +90,14 @@ export default function InfoSheet({
               <span className="fact-icon">
                 <CheckIcon />
               </span>
-              Works offline after the first open. Fonts and icons are served from this site.
+              Works offline after the first open. Icons and sounds come from this app, not from a
+              network.
+            </p>
+            <p className="fact">
+              <span className="fact-icon">
+                <CheckIcon />
+              </span>
+              A sound you add is kept in this browser. It is only played as audio, never run.
             </p>
             <p className="fact">
               <span className="fact-icon">
@@ -118,9 +126,11 @@ export default function InfoSheet({
             </p>
           </div>
 
+          <SoundSetting />
+
           <p className="text-xs leading-relaxed text-[var(--muted-2)]">
-            Clearing this site's data in the browser erases every entry. There is no copy
-            anywhere else.
+            Clearing this site's data in the browser erases every entry and your sound. There is
+            no copy anywhere else.
           </p>
 
           <button type="button" className="btn btn-primary w-full" onClick={onClose}>
