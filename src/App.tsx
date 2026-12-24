@@ -207,6 +207,11 @@ export default function App() {
     setNotifyState(notificationState());
     void registerServiceWorker();
 
+    // The user can allow or block notifications in the browser settings.
+    const sync = () => setNotifyState(notificationState());
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+
     const params = new URLSearchParams(window.location.search);
     const shared = [params.get("text"), params.get("title"), params.get("url")]
       .filter(Boolean)
@@ -216,6 +221,11 @@ export default function App() {
       setForm({ open: true, editing: null, prefill: shared });
       window.history.replaceState({}, "", window.location.pathname);
     }
+
+    return () => {
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
 
   // Keep reminders ready for the service worker, and show them here.
@@ -365,10 +375,12 @@ export default function App() {
     month: "short",
   });
 
-  const ringArc = Math.min(1, perMonth / budget) * RING_CIRC;
-  const ringPct = Math.round((perMonth / budget) * 100);
-  const ringOver = ringPct >= 80;
-  const ringFull = ringPct >= 100;
+  // Compare the real amounts: rounding must never say "used up" below the budget.
+  const ratio = budget > 0 ? perMonth / budget : 0;
+  const ringArc = Math.min(1, ratio) * RING_CIRC;
+  const ringFull = ratio >= 1;
+  const ringOver = ratio >= 0.8;
+  const ringPct = ringFull ? Math.round(ratio * 100) : Math.min(99, Math.floor(ratio * 100));
   const nearCharge = warnings.some((trial) => daysUntil(effectiveDate(trial)) <= 0);
   const mood: MascotMood = ringFull || nearCharge ? "alarm" : ringOver ? "worried" : "calm";
   const shownMonth = useCountUp(perMonth);
@@ -433,7 +445,7 @@ export default function App() {
                   className="panel ring-card flex flex-col items-center px-5 pb-5 pt-5"
                   role="button"
                   tabIndex={0}
-                  aria-label={`Monthly budget ${money0(budget)}. Tap to change it.`}
+                  aria-label={`Monthly budget ${money0(budget)}, ${ringPct}% used. Tap to change it.`}
                   onClick={() => setBudgetOpen(true)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {
@@ -454,6 +466,10 @@ export default function App() {
                           <stop offset="0%" stopColor="#ffd08a" />
                           <stop offset="100%" stopColor="#ffb54d" />
                         </linearGradient>
+                        <linearGradient id="ringRed" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#ffaeae" />
+                          <stop offset="100%" stopColor="#ff7b7b" />
+                        </linearGradient>
                       </defs>
                       <circle
                         cx="64"
@@ -469,7 +485,9 @@ export default function App() {
                         r={RING_RADIUS}
                         fill="none"
                         className="ring-progress"
-                        stroke={ringOver ? "url(#ringAmber)" : "url(#ringMint)"}
+                        stroke={
+                          ringFull ? "url(#ringRed)" : ringOver ? "url(#ringAmber)" : "url(#ringMint)"
+                        }
                         strokeWidth="7"
                         strokeLinecap="round"
                         strokeDasharray={`${ringArc} ${RING_CIRC}`}
@@ -479,7 +497,11 @@ export default function App() {
                     <div className="ring-center">
                       <p
                         className={`display tnum text-[2.1rem] leading-none ${
-                          ringOver ? "text-[var(--amber)]" : "text-white"
+                          ringFull
+                            ? "text-[var(--red)]"
+                            : ringOver
+                              ? "text-[var(--amber)]"
+                              : "text-white"
                         }`}
                       >
                         {Math.round(shownPct)}%
@@ -993,10 +1015,7 @@ export default function App() {
       </nav>
 
       {toast && (
-        <div
-          className="rise fixed left-1/2 top-4 z-50 w-[min(90vw,420px)] -translate-x-1/2 rounded-full border border-[var(--line-strong)] bg-[rgba(20,22,44,0.9)] px-4 py-2.5 text-center text-xs text-[var(--green)] shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md"
-          role="status"
-        >
+        <div className="toast" role="status">
           {toast}
         </div>
       )}
