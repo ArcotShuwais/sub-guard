@@ -16,10 +16,31 @@ import {
 } from "./sound";
 import { notificationState, showTestNotification } from "./notify";
 
+/** Name of the saved file, kept small so the row shows it before the sheet opens. */
+const NAME_KEY = "subguard.sound.name";
+
+function readName(): string | null {
+  try {
+    return localStorage.getItem(NAME_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeName(name: string | null): void {
+  try {
+    if (name) localStorage.setItem(NAME_KEY, name);
+    else localStorage.removeItem(NAME_KEY);
+  } catch {
+    // Storage blocked: the name shows after the file is read instead.
+  }
+}
+
 /** Alert sound picker: built-in tones plus one sound from the user's phone. */
 export default function SoundSetting() {
   const [choice, setChoiceState] = useState<ToneId>(() => getChoice());
   const [custom, setCustom] = useState<CustomSound | null>(null);
+  const [savedName, setSavedName] = useState<string | null>(() => readName());
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +54,10 @@ export default function SoundSetting() {
       // Keep the file ready, and read the saved choice back from storage.
       primeCustomSound(stored ? stored.blob : null);
       setChoiceState(getChoice());
+      if (stored) {
+        setSavedName(stored.name);
+        writeName(stored.name);
+      }
     });
     return () => {
       alive = false;
@@ -59,6 +84,9 @@ export default function SoundSetting() {
     const stored = await getCustomSound();
     setCustom(stored);
     primeCustomSound(stored ? stored.blob : null);
+    const name = stored?.name ?? file.name;
+    setSavedName(name);
+    writeName(name);
     choose("custom");
     setNote("Your sound is saved on this device. Press Test sound to hear it.");
   };
@@ -66,6 +94,8 @@ export default function SoundSetting() {
   const drop = async () => {
     await removeCustomSound();
     setCustom(null);
+    setSavedName(null);
+    writeName(null);
     primeCustomSound(null);
     setChoiceState(getChoice());
     setNote("Your sound is removed. Chime is used now.");
@@ -101,7 +131,7 @@ export default function SoundSetting() {
         <span>
           <span className="block text-sm font-medium text-white">Alert sound</span>
           <span className="mt-0.5 block text-xs text-[var(--muted)]">
-            {toneLabel(choice, custom?.name)}
+            {toneLabel(choice, custom?.name ?? savedName)}
           </span>
         </span>
         <span className="text-xs text-[var(--green)]">{open ? "Hide" : "Change"}</span>
