@@ -16,6 +16,9 @@ const STORE = "sounds";
 const CUSTOM_KEY = "alert";
 export const MAX_SOUND_BYTES = 5 * 1024 * 1024;
 
+/** Full level on the output. Each tone stays under this, so it never clips. */
+const MASTER_GAIN = 0.9;
+
 let audioContext: AudioContext | null = null;
 let master: GainNode | null = null;
 
@@ -29,7 +32,7 @@ function ensureAudio(): AudioContext | null {
     try {
       audioContext = new Ctor();
       master = audioContext.createGain();
-      master.gain.value = 0.32; // quiet by design
+      master.gain.value = MASTER_GAIN;
       master.connect(audioContext.destination);
     } catch {
       return null;
@@ -46,7 +49,7 @@ function tone(
   start: number,
   duration: number,
   type: OscillatorType = "sine",
-  peak = 0.07,
+  peak = 0.28,
 ): void {
   const ctx = ensureAudio();
   if (!ctx || !master) return;
@@ -71,20 +74,20 @@ export function playTone(id: ToneId): void {
   if (!ctx) return;
   switch (id) {
     case "chime":
-      tone(659, 0, 0.18);
-      tone(880, 0.16, 0.3);
+      tone(659, 0, 0.18, "sine", 0.24);
+      tone(880, 0.16, 0.3, "sine", 0.26);
       break;
     case "ping":
-      tone(988, 0, 0.32);
-      tone(1976, 0, 0.16, "sine", 0.02);
+      tone(988, 0, 0.32, "sine", 0.3);
+      tone(1976, 0, 0.16, "sine", 0.07);
       break;
     case "bell":
-      tone(660, 0, 0.6);
-      tone(990, 0, 0.45, "sine", 0.022);
+      tone(660, 0, 0.6, "sine", 0.28);
+      tone(990, 0, 0.45, "sine", 0.09);
       break;
     case "knock":
-      tone(190, 0, 0.09, "triangle", 0.09);
-      tone(165, 0.17, 0.09, "triangle", 0.09);
+      tone(190, 0, 0.09, "triangle", 0.34);
+      tone(165, 0.17, 0.09, "triangle", 0.34);
       break;
     default:
       break;
@@ -190,7 +193,7 @@ export async function saveCustomSound(file: File): Promise<SoundSaveResult> {
   }
   const db = await openDb();
   if (!db) {
-    return { ok: false, reason: "This browser will not keep the file. The default tone is used." };
+    return { ok: false, reason: "This browser will not keep the file. Pick a smaller file." };
   }
   try {
     const value: CustomSound = { name: file.name.slice(0, 60), size: file.size, blob: file };
@@ -202,11 +205,11 @@ export async function saveCustomSound(file: File): Promise<SoundSaveResult> {
       tx.onabort = () => resolve(false);
     });
     if (!ok) {
-      return { ok: false, reason: "The file could not be stored. The default tone is used." };
+      return { ok: false, reason: "The file could not be stored. Try a smaller file." };
     }
     return { ok: true };
   } catch {
-    return { ok: false, reason: "The file could not be stored. The default tone is used." };
+    return { ok: false, reason: "The file could not be stored. Try a smaller file." };
   } finally {
     db.close();
   }
@@ -229,42 +232,108 @@ export async function removeCustomSound(): Promise<void> {
   if (getChoice() === "custom") setChoice("chime");
 }
 
-/** Play a stored blob through an audio element. Data only, never code. */
-function playBlob(blob: Blob): Promise<boolean> {
-  return new Promise((resolve) => {
-    let url = "";
+/* ---------- Playing the stored file ---------- */
+
+let customAudio: HTMLAudioElement | null = null;
+let customUrl: string | null = null;
+
+function forgetCustom(): void {
+  if (customAudio) {
     try {
-      url = URL.createObjectURL(blob);
+      customAudio.pause();
     } catch {
-      resolve(false);
-      return;
+      // Nothing loaded: nothing to pause.
     }
-    const audio = new Audio();
-    audio.src = url;
-    audio.volume = 0.5;
-    const done = (ok: boolean) => {
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      resolve(ok);
-    };
-    audio.onended = () => done(true);
-    audio.onerror = () => done(false);
-    audio.play().then(
-      () => undefined,
-      () => done(false),
-    );
-  });
+    customAudio.removeAttribute("src");
+    customAudio = null;
+  }
+  if (customUrl) {
+    const old = customUrl;
+    customUrl = null;
+    // Keep the old URL alive for a while: a player may still be reading it.
+    window.setTimeout(() => URL.revokeObjectURL(old), 30000);
+  }
 }
 
-/** Play whatever the user picked. Returns false when nothing plays. */
-export async function playSelected(): Promise<boolean> {
-  const choice = getChoice();
-  if (choice === "silent") return false;
-  if (choice === "custom") {
-    const stored = await getCustomSound();
-    if (stored && (await playBlob(stored.blob))) return true;
-    playTone("chime");
-    return true;
+/**
+ * Keep the stored file ready in an audio element, so a tap can start it at
+ * once. Some phones block sound that starts after a long wait.
+ */
+export function primeCustomSound(blob: Blob | null): void {
+  forgetCustom();
+  if (!blob) return;
+  let url = "";
+  try {
+    url = URL.createObjectURL(blob);
+  } catch {
+    return;
   }
+  const audio = new Audio();
+  audio.preload = "auto";
+  audio.volume = 1;
+  audio.setAttribute("playsinline", "");
+  audio.setAttribute("aria-hidden", "true");
+  audio.src = url;
+  customUrl = url;
+  customAudio = audio;
+  try {
+    audio.load();
+  } catch {
+    // The element still tries to play on demand.
+  }
+}
+
+function mediaMessage(audio: HTMLAudioElement, err?: unknown): string {
+  const name =
+    err && typeof err === "object" && "name" in err ? String((err as { name?: string }).name) : "";
+  if (name === "NotAllowedError") return "The phone blocked the sound. Tap Test sound again.";
+  if (name === "NotSupportedError") {
+    return "This phone cannot play that audio format. Pick a different file.";
+  }
+  const code = audio.error?.code ?? 0;
+  if (code === 1) return "The sound stopped early. Tap Test sound again.";
+  if (code === 2) return "This phone cannot read that audio file. Pick a different file.";
+  if (code === 3) return "That audio file looks damaged. Pick a different file.";
+  if (code === 4) return "This phone cannot play that audio format. Pick a different file.";
+  return "This phone could not play that file. Pick a different file.";
+}
+
+async function playCustom(): Promise<PlayResult> {
+  if (!customAudio) {
+    const stored = await getCustomSound();
+    if (!stored) {
+      return { ok: false, message: "Your sound is not in this browser now. Pick it again." };
+    }
+    primeCustomSound(stored.blob);
+  }
+  const audio = customAudio;
+  if (!audio) return { ok: false, message: "This browser cannot play a saved file." };
+  try {
+    audio.currentTime = 0;
+  } catch {
+    // Some formats cannot seek: play from the start anyway.
+  }
+  try {
+    await audio.play();
+    return { ok: true };
+  } catch (err) {
+    // No fallback tone and no change of the saved choice: say what happened.
+    return { ok: false, message: mediaMessage(audio, err) };
+  }
+}
+
+export interface PlayResult {
+  ok: boolean;
+  /** True when the choice is Silent, so nothing was supposed to play. */
+  silent?: boolean;
+  message?: string;
+}
+
+/** Play whatever the user picked. Reads the choice back from storage first. */
+export async function playSelected(): Promise<PlayResult> {
+  const choice = getChoice();
+  if (choice === "silent") return { ok: false, silent: true };
+  if (choice === "custom") return playCustom();
   playTone(choice);
-  return true;
+  return { ok: true };
 }
