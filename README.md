@@ -28,6 +28,12 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
   (on, blocked, not supported). It reminds you about a trial ending in 2 days
   or a charge today, once a day. A daily background check is registered when
   the browser offers Periodic Background Sync.
+- **Alert sounds**: four soft tones (Chime, Ping, Bell, Knock) plus Silent, made
+  in the app with the Web Audio API. No audio files and no network. A picker in
+  the app sheet plays a preview, saves the choice on the device, and has a Test
+  button. You can also pick one audio file from the phone (up to 5 MB). It is
+  kept in IndexedDB and played as audio only. The chosen sound plays when a
+  reminder fires.
 - **Calendar export**: "Add to calendar" downloads a `.ics` file with a reminder
   one day before the trial end or charge date.
 - **Installable app**: web app manifest, icons, and a service worker that keeps
@@ -38,14 +44,16 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
 
 ## Privacy
 
-- Entries stay in this browser on this device. Nothing is sent to a server.
+- Entries and your sound stay in this browser on this device. Nothing is sent to
+  a server.
 - No account, no sign-in, no ads, no analytics, no tracking.
-- No third-party scripts, fonts or images. The app uses the phone's own font.
+- No third-party scripts, fonts, images or audio. Tones are synthesised on the
+  device and the app uses the phone's own font.
 - `index.html` sets a Content-Security-Policy that allows only files from this
   site (`self`).
 - User text is rendered as text by React, never as HTML. Names are capped at 60
-  characters.
-- Clearing the site's data erases every entry.
+  characters. An audio file is only played, never run.
+- Clearing the site's data erases every entry and your sound.
 
 ## Run it
 
@@ -85,3 +93,5 @@ React.
 - Reminders need the app installed and notifications allowed. Without a server
   there is no push while the app is closed and the phone has no background
   sync. The calendar file covers that case.
+- A custom alert sound is kept in IndexedDB. If the browser refuses to store it,
+  the app says so and keeps a built-in tone.
