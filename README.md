@@ -10,24 +10,42 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
 
 ## What it does
 
-- Add a subscription or trial: name, price (₹), billing cycle (weekly / monthly /
-  yearly), next renewal date, and a free trial switch with a trial end date.
-- **Spend ring**: an arc chart at the top shows this month's spend against a
-  ₹2,000 soft budget, with the exact amount under it.
-- Dashboard totals: cost per month and per year, active count, and running trial
-  count. Cancelled entries stop counting.
-- **Renews next**: everything due in the next 30 days, sorted by date.
+- **Three tabs**: Home (ring, trial warnings, wasted money, totals), Renews
+  (next 30 days and the cancel list) and All (entries, filters, data buttons).
+- **Spend ring**: an arc chart shows this month's spend against a ₹2,000 soft
+  budget, with the exact amount under it.
 - **Trial warnings**: a loud amber card for any trial that ends in 2 days or
-  less, with the exact date and one-tap "I cancelled it".
-- **Cancel list**: active items ranked by cost per month, highest first.
+  less, with one-tap "I cancelled it" and "Add to calendar".
+- **Quick add**: paste a payment SMS or email line such as `Netflix ₹649/month`
+  or `Spotify free trial ends 3 Jan 2027`. The form fills in name, price, cycle
+  and date. The same parser runs on text shared to the app from other apps.
+- Edit, mark cancelled / reactivate, delete (with a confirm tap), filter by
+  All / Active / Trials / Cancelled.
+- Totals per month and per year, active count, running trials.
 - **Wasted money**: a running total of active items you marked as unused.
-- Edit, mark cancelled / reactivate, and delete (with a confirm tap).
+- **Cancel list**: active items ranked by cost per month, highest first.
+- **Notifications**: a switch on Home asks for permission and shows the state
+  (on, blocked, not supported). It reminds you about a trial ending in 2 days
+  or a charge today, once a day. A daily background check is registered when
+  the browser offers Periodic Background Sync.
+- **Calendar export**: "Add to calendar" downloads a `.ics` file with a reminder
+  one day before the trial end or charge date.
+- **Installable app**: web app manifest, icons, and a service worker that keeps
+  the app shell for offline use. The manifest also takes shared text.
 - Autosave to `localStorage`, sample data on first open, and a dark "Glass
   Fintech" look: deep navy background with a purple and teal glow, frosted
   rounded cards, mint green numbers and a glowing amber warning.
 
-No accounts, no backend, no API keys. All data stays in the browser on the
-device.
+## Privacy
+
+- Entries stay in this browser on this device. Nothing is sent to a server.
+- No account, no sign-in, no ads, no analytics, no tracking.
+- No third-party scripts, fonts or images. The app uses the phone's own font.
+- `index.html` sets a Content-Security-Policy that allows only files from this
+  site (`self`).
+- User text is rendered as text by React, never as HTML. Names are capped at 60
+  characters.
+- Clearing the site's data erases every entry.
 
 ## Run it
 
@@ -45,6 +63,9 @@ npm run build
 npm run preview
 ```
 
+`npm run build` first runs `scripts/make-icons.mjs`, which draws the 192 and 512
+app icons from code, then runs the type check and Vite.
+
 ## Deploy
 
 Pushes to `main` run `.github/workflows/pages.yml`. The workflow builds the app
@@ -53,13 +74,14 @@ Pages with "GitHub Actions" as the source in the repository settings.
 
 ## Stack
 
-Vite + React + TypeScript + Tailwind CSS v4. Font: Space Grotesk (Google Fonts,
-with a system sans fallback).
+Vite + React + TypeScript + Tailwind CSS v4. No runtime dependencies beyond
+React.
 
 ## Notes
 
-- Clearing the browser's site data erases your entries. Use "Reload sample
-  data" or "Erase all" at the bottom of the app to reset.
 - Monthly cost is normalised: weekly × 52 ÷ 12, monthly as is, yearly ÷ 12.
 - Prices are in Indian rupees (₹) and use the `en-IN` number format.
 - The ring uses a fixed ₹2,000 monthly guide. It is a label, not a limit.
+- Reminders need the app installed and notifications allowed. Without a server
+  there is no push while the app is closed and the phone has no background
+  sync. The calendar file covers that case.
