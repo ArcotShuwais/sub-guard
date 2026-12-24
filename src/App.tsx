@@ -185,6 +185,7 @@ export default function App() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [budget, setBudget] = useState<number>(() => loadBudget());
   const [budgetOpen, setBudgetOpen] = useState(false);
+  const [cheer, setCheer] = useState(false);
 
   useEffect(() => {
     setStorageBlocked(!saveSubs(subs));
@@ -195,6 +196,13 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // The mascot cheers for a moment when a cost is dropped.
+  useEffect(() => {
+    if (!cheer) return;
+    const timer = window.setTimeout(() => setCheer(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [cheer]);
 
   useEffect(() => {
     if (!confirmDelete) return;
@@ -298,6 +306,7 @@ export default function App() {
     setSubs((list) =>
       list.map((s) => (s.id === sub.id ? { ...s, status: nextStatus } : s)),
     );
+    if (nextStatus === "cancelled") setCheer(true);
     setToast(
       nextStatus === "cancelled" ? `${sub.name} cancelled` : `${sub.name} is active again`,
     );
@@ -382,7 +391,13 @@ export default function App() {
   const ringOver = ratio >= 0.8;
   const ringPct = ringFull ? Math.round(ratio * 100) : Math.min(99, Math.floor(ratio * 100));
   const nearCharge = warnings.some((trial) => daysUntil(effectiveDate(trial)) <= 0);
-  const mood: MascotMood = ringFull || nearCharge ? "alarm" : ringOver ? "worried" : "calm";
+  const mood: MascotMood = cheer
+    ? "happy"
+    : ringFull || nearCharge
+      ? "alarm"
+      : ringOver
+        ? "worried"
+        : "calm";
   const shownMonth = useCountUp(perMonth);
   const shownYear = useCountUp(perYear);
   const shownPct = useCountUp(ringPct);
@@ -454,7 +469,7 @@ export default function App() {
                     }
                   }}
                 >
-                  <Mascot mood={mood} />
+                  <Mascot mood={mood} glow={ringFull} />
                   <div className="ring-wrap mt-1">
                     <svg className="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
                       <defs>
