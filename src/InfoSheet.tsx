@@ -1,0 +1,133 @@
+import { useEffect } from "react";
+import type { NotifyState } from "./notify";
+
+export function notifyLabel(state: NotifyState, on: boolean): string {
+  if (state === "unsupported") return "This browser has no notifications.";
+  if (state === "blocked") return "Blocked. Allow notifications for this site in your browser.";
+  if (state === "granted") return on ? "On for this device." : "Off.";
+  return "Off. Turn on to get a reminder before a charge.";
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 12.5l5 5L20 6.5" />
+    </svg>
+  );
+}
+
+export default function InfoSheet({
+  onClose,
+  notifyState,
+  notifyOn,
+}: {
+  onClose: () => void;
+  notifyState: NotifyState;
+  notifyOn: boolean;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="sheet-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="sheet rise" role="dialog" aria-modal="true" aria-labelledby="info-title">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line)] bg-[var(--panel)] px-4 py-3">
+          <h2 id="info-title" className="panel-title">
+            Your data
+          </h2>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="space-y-4 px-4 py-4">
+          <div className="space-y-3">
+            <p className="fact">
+              <span className="fact-icon">
+                <CheckIcon />
+              </span>
+              Your entries stay in this browser on this device. They are not sent anywhere.
+            </p>
+            <p className="fact">
+              <span className="fact-icon">
+                <CheckIcon />
+              </span>
+              No account and no sign-in. There is no server behind Sub Guard.
+            </p>
+            <p className="fact">
+              <span className="fact-icon">
+                <CheckIcon />
+              </span>
+              No ads, no analytics, no tracking. The page loads no other scripts.
+            </p>
+            <p className="fact">
+              <span className="fact-icon">
+                <CheckIcon />
+              </span>
+              Works offline after the first open. Fonts and icons are served from this site.
+            </p>
+            <p className="fact">
+              <span className="fact-icon">
+                <CheckIcon />
+              </span>
+              Reminders use your phone's own notification system. They show while the app is
+              installed and the phone allows them.
+            </p>
+          </div>
+
+          <div className="panel px-4 py-3">
+            <p className="text-sm font-medium text-white">Install</p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+              Open the browser menu and pick "Add to Home screen" or "Install app". It then opens
+              full screen and works offline.
+            </p>
+          </div>
+
+          <div className="panel px-4 py-3">
+            <p className="text-sm font-medium text-white">Notifications</p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+              {notifyLabel(notifyState, notifyOn)}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--muted-2)]">
+              Allow notifications in the browser to change this.
+            </p>
+          </div>
+
+          <p className="text-xs leading-relaxed text-[var(--muted-2)]">
+            Clearing this site's data in the browser erases every entry. There is no copy
+            anywhere else.
+          </p>
+
+          <button type="button" className="btn btn-primary w-full" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
