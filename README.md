@@ -12,6 +12,8 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
 
 - Add a subscription or trial: name, price (₹), billing cycle (weekly / monthly /
   yearly), next renewal date, and a free trial switch with a trial end date.
+- **Spend ring**: an arc chart at the top shows this month's spend against a
+  ₹2,000 soft budget, with the exact amount under it.
 - Dashboard totals: cost per month and per year, active count, and running trial
   count. Cancelled entries stop counting.
 - **Renews next**: everything due in the next 30 days, sorted by date.
@@ -20,8 +22,9 @@ Live app: <https://arcotshuwais.github.io/sub-guard/>
 - **Cancel list**: active items ranked by cost per month, highest first.
 - **Wasted money**: a running total of active items you marked as unused.
 - Edit, mark cancelled / reactivate, and delete (with a confirm tap).
-- Autosave to `localStorage`, sample data on first open, and a dark CRT terminal
-  look with phosphor green (#33ff66), amber (#ffb000), scanlines and pixel type.
+- Autosave to `localStorage`, sample data on first open, and a dark "Glass
+  Fintech" look: deep navy background with a purple and teal glow, frosted
+  rounded cards, mint green numbers and a glowing amber warning.
 
 No accounts, no backend, no API keys. All data stays in the browser on the
 device.
@@ -50,8 +53,8 @@ Pages with "GitHub Actions" as the source in the repository settings.
 
 ## Stack
 
-Vite + React + TypeScript + Tailwind CSS v4. Fonts: VT323 and IBM Plex Mono
-(Google Fonts, with a system monospace fallback).
+Vite + React + TypeScript + Tailwind CSS v4. Font: Space Grotesk (Google Fonts,
+with a system sans fallback).
 
 ## Notes
 
@@ -59,3 +62,4 @@ Vite + React + TypeScript + Tailwind CSS v4. Fonts: VT323 and IBM Plex Mono
   data" or "Erase all" at the bottom of the app to reset.
 - Monthly cost is normalised: weekly × 52 ÷ 12, monthly as is, yearly ÷ 12.
 - Prices are in Indian rupees (₹) and use the `en-IN` number format.
+- The ring uses a fixed ₹2,000 monthly guide. It is a label, not a limit.
