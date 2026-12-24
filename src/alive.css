@@ -39,67 +39,190 @@
   color: var(--green-soft);
 }
 
+/* ---------- Rupay, the coin mascot ---------- */
+
 .mascot-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.35rem;
-  min-height: 34px;
+  gap: 0.1rem;
+  min-height: 116px;
 }
 
 .mascot-svg {
-  animation: mascot-breathe 5.2s ease-in-out infinite;
-  transform-origin: 50% 85%;
-}
-.mascot-wrap.alarm .mascot-svg {
-  animation: mascot-wobble 2.6s ease-in-out infinite;
+  display: block;
+  width: 84px;
+  height: 84px;
+  overflow: visible;
 }
 
-.mascot-body {
+.mascot-bob {
+  transform-box: fill-box;
+  transform-origin: 50% 92%;
+  animation: mascot-breathe 5.2s ease-in-out infinite;
+}
+
+.mascot-svg {
+  transform-box: fill-box;
+  transform-origin: 50% 92%;
+}
+.mascot-wrap.worried .mascot-svg {
+  animation: mascot-lean 4.4s ease-in-out infinite;
+}
+.mascot-wrap.alarm .mascot-svg {
+  animation: mascot-shake 1.5s ease-in-out infinite;
+}
+.mascot-wrap.happy .mascot-svg {
+  animation: mascot-bounce 0.46s ease-in-out 3;
+}
+.mascot-wrap.happy .mascot-bob {
+  animation: none;
+}
+
+.mascot-glow {
+  fill: url(#mascotGlow);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.mascot-wrap.glow .mascot-glow {
+  opacity: 1;
+}
+.mascot-shadow {
+  fill: rgba(0, 0, 0, 0.32);
+}
+
+.mascot-coin {
   fill: #7ff2c3;
-  transition: fill 0.4s ease;
+  stroke: #40c9a2;
+  stroke-width: 1.4;
+  transition: fill 0.3s ease, stroke 0.3s ease;
 }
-.mascot-wrap.worried .mascot-body {
+.mascot-wrap.worried .mascot-coin {
   fill: #ffd08a;
+  stroke: #e0a94f;
 }
-.mascot-wrap.alarm .mascot-body {
-  fill: #ffb54d;
+.mascot-wrap.alarm .mascot-coin {
+  fill: #ffb95e;
+  stroke: #e08e2c;
 }
-.mascot-shine {
+.mascot-wrap.happy .mascot-coin {
+  fill: #9dfbd6;
+  stroke: #40c9a2;
+}
+
+.mascot-rim {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.55);
+  stroke: rgba(8, 17, 26, 0.16);
+  stroke-width: 1.2;
+}
+.mascot-rupee {
+  fill: #08111a;
+  opacity: 0.34;
+  font-family: inherit;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.mascot-antenna-stem {
+  fill: none;
+  stroke: #40c9a2;
   stroke-width: 2.4;
   stroke-linecap: round;
 }
+.mascot-antenna-ball {
+  fill: #ffd08a;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-antenna 3.4s ease-in-out infinite;
+}
+.mascot-wrap.alarm .mascot-antenna-ball {
+  fill: #ff8b8b;
+  animation-duration: 0.9s;
+}
+
+.mascot-arm {
+  fill: none;
+  stroke: #4fd0a6;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mascot-foot {
+  fill: #4fd0a6;
+}
+
+.mascot-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-blink 5.6s ease-in-out infinite;
+}
+.mascot-wrap.worried .mascot-eyes {
+  animation-duration: 6.8s;
+}
 .mascot-eye {
   fill: #08111a;
+  transition: r 0.25s ease;
 }
 .mascot-glint {
-  fill: rgba(255, 255, 255, 0.85);
+  fill: rgba(255, 255, 255, 0.9);
 }
+
 .mascot-brow {
   fill: none;
   stroke: #08111a;
-  stroke-width: 2;
+  stroke-width: 2.6;
   stroke-linecap: round;
-  opacity: 0.75;
+  transform-box: fill-box;
+  transform-origin: 50% 60%;
+  transition: transform 0.3s ease, stroke-width 0.3s ease;
 }
+.mascot-wrap.worried .brow-left {
+  transform: rotate(16deg) translateY(-2.4px);
+}
+.mascot-wrap.worried .brow-right {
+  transform: rotate(-16deg) translateY(-2.4px);
+}
+.mascot-wrap.alarm .brow-left {
+  transform: rotate(22deg) translateY(-3.4px);
+}
+.mascot-wrap.alarm .brow-right {
+  transform: rotate(-22deg) translateY(-3.4px);
+}
+.mascot-wrap.happy .brow-left {
+  transform: rotate(-8deg) translateY(-2px);
+}
+.mascot-wrap.happy .brow-right {
+  transform: rotate(8deg) translateY(-2px);
+}
+
 .mascot-mouth {
   fill: none;
   stroke: #08111a;
-  stroke-width: 2.1;
+  stroke-width: 2.2;
   stroke-linecap: round;
+}
+.mascot-mouth-fill {
+  fill: #08111a;
 }
 .mascot-mouth-open {
   fill: #08111a;
+  stroke: #08111a;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
 }
+.mascot-tongue {
+  fill: #ff9a9a;
+}
+
 .mascot-sweat {
   fill: #8fd8ff;
-  animation: mascot-sweat 2.4s ease-in-out infinite;
+  animation: mascot-sweat 2.2s ease-in-out infinite;
 }
+
 .mascot-text {
   margin: 0;
   max-width: 15rem;
+  min-height: 30px;
   text-align: center;
   font-size: 11px;
   line-height: 1.35;
@@ -182,17 +305,61 @@
     transform: translateY(0) scale(1);
   }
   50% {
-    transform: translateY(-2px) scale(1.02);
+    transform: translateY(-1.6px) scale(1.015);
   }
 }
 
-@keyframes mascot-wobble {
+@keyframes mascot-lean {
   0%,
   100% {
-    transform: rotate(-1.6deg) translateY(0);
+    transform: rotate(-2.4deg) translateY(0);
   }
   50% {
-    transform: rotate(1.6deg) translateY(-2px);
+    transform: rotate(-4.2deg) translateY(-1px);
+  }
+}
+
+@keyframes mascot-shake {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  25% {
+    transform: translateX(-1.6px) rotate(-1.4deg);
+  }
+  75% {
+    transform: translateX(1.6px) rotate(1.4deg);
+  }
+}
+
+@keyframes mascot-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-7px) scale(1.03);
+  }
+}
+
+@keyframes mascot-blink {
+  0%,
+  91%,
+  100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes mascot-antenna {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(8deg);
   }
 }
 
@@ -210,7 +377,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mascot-svg,
+  .mascot-wrap.worried .mascot-svg,
   .mascot-wrap.alarm .mascot-svg,
+  .mascot-wrap.happy .mascot-svg,
+  .mascot-bob,
+  .mascot-eyes,
+  .mascot-antenna-ball,
   .mascot-sweat {
     animation: none;
   }
