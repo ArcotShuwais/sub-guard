@@ -39,7 +39,7 @@
   color: var(--green-soft);
 }
 
-/* ---------- Rupay, the coin mascot ---------- */
+/* ---------- Sikka, the coin mascot ---------- */
 
 .mascot-wrap {
   display: flex;
@@ -115,12 +115,55 @@
   stroke: rgba(8, 17, 26, 0.16);
   stroke-width: 1.2;
 }
-.mascot-rupee {
+.mascot-mark {
   fill: #08111a;
   opacity: 0.34;
   font-family: inherit;
   font-weight: 700;
   text-anchor: middle;
+}
+
+/* ---------- Currency chips in Details ---------- */
+
+.cur-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-height: 46px;
+  padding: 0.35rem 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.cur-chip:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+.cur-chip.is-on {
+  border-color: rgba(127, 242, 195, 0.6);
+  background: rgba(127, 242, 195, 0.14);
+  color: var(--green);
+}
+.cur-sym {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.cur-code {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  opacity: 0.8;
+}
+
+.tagline {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted-2);
 }
 
 .mascot-antenna-stem {
@@ -439,7 +482,8 @@
   }
   .ring-progress,
   .ring-card,
-  .budget-pill {
+  .budget-pill,
+  .cur-chip {
     transition: none;
   }
   .toast {
