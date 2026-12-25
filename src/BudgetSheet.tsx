@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useBackClose } from "./useBackClose";
 import { MAX_BUDGET, currencySymbol, minBudget, money0, quickBudgets } from "./lib";
 
 /** Small sheet to set the monthly budget in the chosen currency. Saved on this device. */
@@ -13,6 +14,9 @@ export default function BudgetSheet({
 }) {
   const [text, setText] = useState(String(value));
   const [error, setError] = useState<string | null>(null);
+
+  // The back button closes this sheet; the page stays.
+  useBackClose(true, onClose);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
