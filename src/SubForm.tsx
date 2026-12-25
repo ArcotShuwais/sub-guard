@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { currencySymbol, isoIn, samplePrice, type Cycle, type Status, type Sub, uid } from "./lib";
+import {
+  activeCurrency,
+  currencySymbol,
+  isoIn,
+  samplePrice,
+  type Cycle,
+  type Status,
+  type Sub,
+  uid,
+} from "./lib";
 import { parseMessage } from "./parse";
 
 interface Props {
@@ -49,7 +58,12 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
   const [draft, setDraft] = useState<Draft>(() => draftFrom(initial));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [paste, setPaste] = useState(prefill ?? "");
-  const [parsed, setParsed] = useState<{ ok: boolean; message: string } | null>(null);
+  const [parsed, setParsed] = useState<{
+    ok: boolean;
+    message: string;
+    /** A different currency named in the pasted text. */
+    otherCurrency?: string | null;
+  } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const editing = initial !== null;
 
@@ -77,9 +91,11 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
       nextRenewal: result.draft.date ?? d.nextRenewal,
     }));
     setErrors({});
+    const seen = result.draft.currency;
     setParsed({
       ok: true,
       message: "Filled from the message. Check the fields, then save.",
+      otherCurrency: seen && seen !== activeCurrency().code ? seen : null,
     });
   };
 
@@ -190,6 +206,15 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
                   role="status"
                 >
                   {parsed.message}
+                  {parsed.otherCurrency && (
+                    <>
+                      {" "}
+                      <span className="block mt-1 text-[var(--muted)]">
+                        The message shows {parsed.otherCurrency}. This app uses{" "}
+                        {activeCurrency().code}.
+                      </span>
+                    </>
+                  )}
                 </p>
               )}
             </details>
