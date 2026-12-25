@@ -9,7 +9,32 @@ export interface ParsedDraft {
   /** YYYY-MM-DD or null when the text has no date. */
   date: string | null;
   isTrial: boolean;
+  /** The currency named in the text, e.g. USD. Null when the text has none. */
+  currency: string | null;
 }
+
+/** Every code and symbol the reader understands. */
+const CURRENCY_CODES = /\b(USD|EUR|GBP|INR|CAD|AUD|SGD|AED|JPY|CHF|NZD|ZAR)\b/i;
+const CURRENCY_SYMBOLS = /[₹$€£¥]/;
+const SYMBOL_CODE: Record<string, string> = {
+  "₹": "INR",
+  $: "USD",
+  "€": "EUR",
+  "£": "GBP",
+  "¥": "JPY",
+};
+
+/** The currency a message names, from a code or a symbol. */
+export function findCurrency(text: string): string | null {
+  const code = text.match(CURRENCY_CODES)?.[1];
+  if (code) return code.toUpperCase();
+  const symbol = text.match(CURRENCY_SYMBOLS)?.[0];
+  if (symbol) return SYMBOL_CODE[symbol] ?? null;
+  return null;
+}
+
+const PRICE_MARK =
+  "(?:₹|rs\\.?|inr|usd|eur|gbp|jpy|cad|aud|sgd|aed|chf|nzd|zar|[$€£¥])";
 
 export type ParseResult =
   | { ok: true; draft: ParsedDraft; matched: string }
@@ -104,11 +129,13 @@ function guessYear(month: number, day: number): string | null {
 }
 
 function findPrice(text: string): number | null {
-  const before = text.match(/(?:₹|rs\.?|inr|usd|eur|gbp|jpy|[$€£¥])\s*([\d][\d,]*(?:\.\d{1,2})?)/i);
-  const after = text.match(/([\d][\d,]*(?:\.\d{1,2})?)\s*(?:₹|rs\b|inr\b|usd\b|eur\b|gbp\b|jpy\b|[$€£¥])/i);
+  const before = text.match(new RegExp(`${PRICE_MARK}\\s*([\\d][\\d,]*(?:\\.\\d{1,2})?)`, "i"));
+  const after = text.match(
+    new RegExp(`([\\d][\\d,]*(?:\\.\\d{1,2})?)\\s*${PRICE_MARK}`, "i"),
+  );
   // "GamePass Lite 279 pm": a bare number next to a cycle word is still a price.
   const besideCycle = text.match(
-    /([\d][\d,]*(?:\.\d{1,2})?)\s*(?:\/?\s*(?:month|mo|year|yr|week|wk|pm)\b)/i,
+    /([\d][\d,]*(?:\.\d{1,2})?)\s*(?:per\s+)?(?:\/?\s*(?:month|mo|year|yr|week|wk|pm)\b)/i,
   );
   const raw = before?.[1] ?? after?.[1] ?? besideCycle?.[1];
   if (!raw) return null;
@@ -139,6 +166,8 @@ function cleanName(raw: string): string {
   if (firstSegment && /[a-z]/i.test(firstSegment)) name = firstSegment;
 
   name = name
+    .replace(CURRENCY_CODES, " ")
+    .replace(/\brs\.?\b/gi, " ")
     .replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, " ")
     .replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g, " ")
     .replace(
@@ -151,8 +180,8 @@ function cleanName(raw: string): string {
     )
     .replace(/\b(?:free\s+)?trial\b[\s\S]*$/i, " ")
     .replace(/\b(?:ends?|ending|expires?|charged|charges?)\b[\s\S]*$/i, " ")
-    .replace(/(?:₹|rs\.?|inr|usd|eur|gbp|jpy|[$€£¥])\s*[\d][\d,]*(?:\.\d{1,2})?/gi, " ")
-    .replace(/[\d][\d,]*(?:\.\d{1,2})?\s*(?:₹|rs\.?|inr\b|usd\b|eur\b|gbp\b|jpy\b|[$€£¥])/gi, " ")
+    .replace(new RegExp(PRICE_MARK + "\\s*[\\d][\\d,]*(?:\\.\\d{1,2})?", "gi"), " ")
+    .replace(new RegExp("[\\d][\\d,]*(?:\\.\\d{1,2})?\\s*" + PRICE_MARK, "gi"), " ")
     .replace(
       /\b(?:per|\/) ?(?:month|mo|year|yr|week|wk|annum)\b|\b(?:monthly|yearly|weekly|annual(?:ly)?|pm|p\.m\.?)\b/gi,
       " ",
@@ -197,8 +226,8 @@ export function parseMessage(input: string): ParseResult {
   }
 
   const moneyMatch =
-    text.match(/(?:₹|rs\.?|inr|usd|eur|gbp|jpy|[$€£¥])\s*[\d][\d,]*(?:\.\d{1,2})?/i) ??
-    text.match(/[\d][\d,]*(?:\.\d{1,2})?\s*(?:₹|rs\b|inr\b|usd\b|eur\b|gbp\b|jpy\b|[$€£¥])/i);
+    text.match(new RegExp(`${PRICE_MARK}\\s*[\\d][\\d,]*(?:\\.\\d{1,2})?`, "i")) ??
+    text.match(new RegExp(`[\\d][\\d,]*(?:\\.\\d{1,2})?\\s*${PRICE_MARK}`, "i"));
 
   const head = moneyMatch ? text.slice(0, moneyMatch.index ?? text.length) : text;
   const tail = moneyMatch
@@ -228,6 +257,7 @@ export function parseMessage(input: string): ParseResult {
       cycle: findCycle(text),
       date,
       isTrial,
+      currency: findCurrency(text),
     },
   };
 }
