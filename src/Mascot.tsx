@@ -66,8 +66,8 @@ export default function Mascot({
           <text
             className="mascot-mark"
             x="48"
-            y="61"
-            fontSize={mark.length === 1 ? 9.5 : 11}
+            y="61.5"
+            fontSize={mark.length === 1 ? 11 : 8}
           >
             {mark}
           </text>
