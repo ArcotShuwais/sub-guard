@@ -10,6 +10,7 @@ import {
   uid,
 } from "./lib";
 import { parseMessage } from "./parse";
+import { useBackClose } from "./useBackClose";
 
 interface Props {
   initial: Sub | null;
@@ -29,7 +30,7 @@ interface Draft {
   unused: boolean;
 }
 
-const MAX_NAME = 60;
+const MAX_NAME = 80;
 
 function draftFrom(sub: Sub | null): Draft {
   if (sub) {
@@ -67,6 +68,9 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
   const nameRef = useRef<HTMLInputElement>(null);
   const editing = initial !== null;
 
+  // The back button closes the form; the page stays.
+  useBackClose(true, onClose);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -83,7 +87,7 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
     }
     setDraft((d) => ({
       ...d,
-      name: result.draft.name.slice(0, MAX_NAME),
+      name: result.draft.name,
       price: String(result.draft.price),
       cycle: result.draft.cycle,
       isTrial: result.draft.isTrial,
@@ -113,10 +117,13 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const next: Record<string, string> = {};
-    const name = draft.name.trim().slice(0, MAX_NAME);
+    const name = draft.name.trim();
     const price = Number(draft.price);
 
     if (!name) next.name = "Give it a name.";
+    else if (name.length > MAX_NAME) {
+      next.name = `The name is too long. Use ${MAX_NAME} letters or less.`;
+    }
     if (draft.price.trim() === "" || Number.isNaN(price) || price < 0) {
       next.price = "Enter a price of 0 or more.";
     }
@@ -233,7 +240,6 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
               value={draft.name}
               onChange={(e) => set("name", e.target.value)}
               aria-invalid={Boolean(errors.name)}
-              maxLength={MAX_NAME}
             />
             {errors.name && <p className="mt-1 text-xs text-[var(--red)]">{errors.name}</p>}
           </div>
