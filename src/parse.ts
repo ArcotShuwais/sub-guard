@@ -104,8 +104,8 @@ function guessYear(month: number, day: number): string | null {
 }
 
 function findPrice(text: string): number | null {
-  const before = text.match(/(?:₹|rs\.?|inr)\s*([\d][\d,]*(?:\.\d{1,2})?)/i);
-  const after = text.match(/([\d][\d,]*(?:\.\d{1,2})?)\s*(?:₹|rs\b|inr\b)/i);
+  const before = text.match(/(?:₹|rs\.?|inr|usd|eur|gbp|jpy|[$€£¥])\s*([\d][\d,]*(?:\.\d{1,2})?)/i);
+  const after = text.match(/([\d][\d,]*(?:\.\d{1,2})?)\s*(?:₹|rs\b|inr\b|usd\b|eur\b|gbp\b|jpy\b|[$€£¥])/i);
   // "GamePass Lite 279 pm": a bare number next to a cycle word is still a price.
   const besideCycle = text.match(
     /([\d][\d,]*(?:\.\d{1,2})?)\s*(?:\/?\s*(?:month|mo|year|yr|week|wk|pm)\b)/i,
@@ -151,8 +151,8 @@ function cleanName(raw: string): string {
     )
     .replace(/\b(?:free\s+)?trial\b[\s\S]*$/i, " ")
     .replace(/\b(?:ends?|ending|expires?|charged|charges?)\b[\s\S]*$/i, " ")
-    .replace(/(?:₹|rs\.?|inr)\s*[\d][\d,]*(?:\.\d{1,2})?/gi, " ")
-    .replace(/[\d][\d,]*(?:\.\d{1,2})?\s*(?:₹|rs\.?|inr)\b/gi, " ")
+    .replace(/(?:₹|rs\.?|inr|usd|eur|gbp|jpy|[$€£¥])\s*[\d][\d,]*(?:\.\d{1,2})?/gi, " ")
+    .replace(/[\d][\d,]*(?:\.\d{1,2})?\s*(?:₹|rs\.?|inr\b|usd\b|eur\b|gbp\b|jpy\b|[$€£¥])/gi, " ")
     .replace(
       /\b(?:per|\/) ?(?:month|mo|year|yr|week|wk|annum)\b|\b(?:monthly|yearly|weekly|annual(?:ly)?|pm|p\.m\.?)\b/gi,
       " ",
@@ -180,7 +180,7 @@ function cleanName(raw: string): string {
   return name.slice(0, 60);
 }
 
-/** Turn "Netflix ₹649/month" or a bank SMS line into a draft. */
+/** Turn "Netflix 649/month" or a bank SMS line into a draft. */
 export function parseMessage(input: string): ParseResult {
   const text = input.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   if (text.length < 3) return { ok: false, reason: "Paste a message with a name and a price." };
@@ -192,13 +192,13 @@ export function parseMessage(input: string): ParseResult {
   if (price === null && !isTrial) {
     return {
       ok: false,
-      reason: "I could not find a price. Add one like ₹649 or Rs 649, then try again.",
+      reason: "I could not find a price in the message. Add the price in the form.",
     };
   }
 
   const moneyMatch =
-    text.match(/(?:₹|rs\.?|inr)\s*[\d][\d,]*(?:\.\d{1,2})?/i) ??
-    text.match(/[\d][\d,]*(?:\.\d{1,2})?\s*(?:₹|rs\b|inr\b)/i);
+    text.match(/(?:₹|rs\.?|inr|usd|eur|gbp|jpy|[$€£¥])\s*[\d][\d,]*(?:\.\d{1,2})?/i) ??
+    text.match(/[\d][\d,]*(?:\.\d{1,2})?\s*(?:₹|rs\b|inr\b|usd\b|eur\b|gbp\b|jpy\b|[$€£¥])/i);
 
   const head = moneyMatch ? text.slice(0, moneyMatch.index ?? text.length) : text;
   const tail = moneyMatch
