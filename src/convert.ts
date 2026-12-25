@@ -26,7 +26,9 @@ export function convertAmount(value: number, from: string, to: string): number {
   if (!a || !b || from === to || !Number.isFinite(value) || value === 0) return value;
   const digits = CURRENCIES.find((option) => option.code === to)?.decimals ?? 2;
   const step = digits === 0 ? 1 : 0.01;
-  return Math.round((value / a) * b / step) * step;
+  const out = Math.round(((value / a) * b) / step) * step;
+  // Drop the float tail, e.g. 10.620000000000001 becomes 10.62.
+  return Number(out.toFixed(digits));
 }
 
 /** Every saved price and the budget, changed by one tap. */
