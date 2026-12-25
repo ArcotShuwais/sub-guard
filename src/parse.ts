@@ -206,7 +206,7 @@ function cleanName(raw: string): string {
   name = name
     .replace(/\s+\d[\d,]*(?:\.\d{1,2})?\s*$/, " ")
     .replace(/^[\s:,.–-]+|[\s:,.–-]+$/g, "");
-  return name.slice(0, 60);
+  return name;
 }
 
 /** Turn "Netflix 649/month" or a bank SMS line into a draft. */
@@ -235,7 +235,7 @@ export function parseMessage(input: string): ParseResult {
     : "";
 
   // "... INR 99 debited for NewsDose Daily" names the service after "for".
-  const forPart = tail.match(/\bfor\s+(.{2,80})$/i)?.[1] ?? "";
+  const forPart = tail.match(/\bfor\s+(.{2,200})$/i)?.[1] ?? "";
   let name = forPart ? cleanName(forPart) : "";
   if (!name) name = cleanName(head);
   if (!name) name = cleanName(text);
