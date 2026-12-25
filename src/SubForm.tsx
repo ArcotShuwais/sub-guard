@@ -31,6 +31,7 @@ interface Draft {
 }
 
 const MAX_NAME = 80;
+const NAME_TOO_LONG = `The name is too long. Use ${MAX_NAME} letters or less.`;
 
 function draftFrom(sub: Sub | null): Draft {
   if (sub) {
@@ -94,7 +95,8 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
       trialEnd: result.draft.date ?? d.trialEnd,
       nextRenewal: result.draft.date ?? d.nextRenewal,
     }));
-    setErrors({});
+    // The same rule as a typed name: keep it, and say when it is too long.
+    setErrors(result.draft.name.length > MAX_NAME ? { name: NAME_TOO_LONG } : {});
     const seen = result.draft.currency;
     setParsed({
       ok: true,
@@ -122,7 +124,7 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
 
     if (!name) next.name = "Give it a name.";
     else if (name.length > MAX_NAME) {
-      next.name = `The name is too long. Use ${MAX_NAME} letters or less.`;
+      next.name = NAME_TOO_LONG;
     }
     if (draft.price.trim() === "" || Number.isNaN(price) || price < 0) {
       next.price = "Enter a price of 0 or more.";
