@@ -1,5 +1,7 @@
-import { useEffect } from "react";
-import { CURRENCIES } from "./lib";
+import { useEffect, useState } from "react";
+import { CURRENCIES, hasSavedBudget, loadBudget, loadSubs, saveBudget, saveSubs } from "./lib";
+import { convertAmounts } from "./convert";
+import { useBackClose } from "./useBackClose";
 import type { NotifyState } from "./notify";
 import SoundSetting from "./SoundPicker";
 
@@ -41,6 +43,10 @@ export default function InfoSheet({
   currency: string;
   onCurrency: (code: string) => void;
 }) {
+  /** The currency the saved amounts still use. Null hides the offer. */
+  const [base, setBase] = useState<string | null>(null);
+  const [converted, setConverted] = useState(false);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -48,6 +54,29 @@ export default function InfoSheet({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  // The back button closes this sheet; the page stays.
+  useBackClose(true, onClose);
+
+  const pick = (code: string) => {
+    if (code === currency) return;
+    setBase((seen) => seen ?? currency);
+    setConverted(false);
+    onCurrency(code);
+  };
+
+  /** One tap: change the saved prices and the budget with fixed rates. */
+  const convert = () => {
+    if (!base || base === currency) return;
+    const withBudget = hasSavedBudget();
+    const done = convertAmounts(loadSubs() ?? [], loadBudget(), base, currency, withBudget);
+    saveSubs(done.subs);
+    if (withBudget) saveBudget(done.budget);
+    setBase(null);
+    setConverted(true);
+    // Read the new numbers back from this device.
+    window.location.reload();
+  };
 
   return (
     <div
@@ -87,7 +116,7 @@ export default function InfoSheet({
                     className={`cur-chip ${on ? "is-on" : ""}`}
                     aria-pressed={on}
                     aria-label={`Use ${option.code}`}
-                    onClick={() => onCurrency(option.code)}
+                    onClick={() => pick(option.code)}
                   >
                     <span className="cur-sym">{option.symbol}</span>
                     <span className="cur-code">{option.code}</span>
@@ -95,6 +124,21 @@ export default function InfoSheet({
                 );
               })}
             </div>
+            {converted && (
+              <p className="mt-3 text-xs leading-relaxed text-[var(--green)]" role="status">
+                Saved amounts now use {currency}.
+              </p>
+            )}
+            {base && base !== currency && (
+              <div className="mt-3 border-t border-[var(--line)] pt-3">
+                <p className="text-xs leading-relaxed text-[var(--muted)]">
+                  Your saved amounts still use {base}.
+                </p>
+                <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={convert}>
+                  Convert my saved amounts to {currency}
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="space-y-3">
