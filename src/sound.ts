@@ -94,6 +94,9 @@ export function playTone(id: ToneId): void {
   }
 }
 
+/** Kept in memory too, so a browser with blocked storage still plays your sound. */
+let sessionChoice: ToneId | null = null;
+
 export function getChoice(): ToneId {
   try {
     const raw = localStorage.getItem(CHOICE_KEY);
@@ -108,12 +111,14 @@ export function getChoice(): ToneId {
       return raw;
     }
   } catch {
-    // Storage blocked: fall back to the default tone.
+    // Storage blocked: the choice made in this session still counts.
+    if (sessionChoice) return sessionChoice;
   }
-  return "chime";
+  return sessionChoice ?? "chime";
 }
 
 export function setChoice(id: ToneId): void {
+  sessionChoice = id;
   try {
     localStorage.setItem(CHOICE_KEY, id);
   } catch {
@@ -308,6 +313,7 @@ async function playCustom(): Promise<PlayResult> {
   }
   const audio = customAudio;
   if (!audio) return { ok: false, message: "This browser cannot play a saved file." };
+  audio.volume = 1;
   try {
     audio.currentTime = 0;
   } catch {
