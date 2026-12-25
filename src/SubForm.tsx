@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { isoIn, type Cycle, type Status, type Sub, uid } from "./lib";
+import { currencySymbol, isoIn, samplePrice, type Cycle, type Status, type Sub, uid } from "./lib";
 import { parseMessage } from "./parse";
 
 interface Props {
@@ -168,7 +168,7 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
                   setPaste(e.target.value);
                   setParsed(null);
                 }}
-                placeholder="Netflix ₹649/month"
+                placeholder={`Netflix ${currencySymbol()}${samplePrice()}/month`}
                 aria-label="Payment message"
               />
               <div className="mt-2 flex items-center justify-between gap-3">
@@ -204,7 +204,7 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
               ref={nameRef}
               autoFocus={!prefill}
               className="field"
-              placeholder="StreamNow, Cloudbox, Gym app…"
+              placeholder="Netflix, iCloud, Gym app…"
               value={draft.name}
               onChange={(e) => set("name", e.target.value)}
               aria-invalid={Boolean(errors.name)}
@@ -216,7 +216,7 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="field-label" htmlFor="price">
-                Price (₹)
+                Price ({currencySymbol()})
               </label>
               <input
                 id="price"
