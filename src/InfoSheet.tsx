@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { CURRENCIES } from "./lib";
 import type { NotifyState } from "./notify";
 import SoundSetting from "./SoundPicker";
 
@@ -31,10 +32,14 @@ export default function InfoSheet({
   onClose,
   notifyState,
   notifyOn,
+  currency,
+  onCurrency,
 }: {
   onClose: () => void;
   notifyState: NotifyState;
   notifyOn: boolean;
+  currency: string;
+  onCurrency: (code: string) => void;
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -67,6 +72,31 @@ export default function InfoSheet({
         </div>
 
         <div className="space-y-4 px-4 py-4">
+          <div className="panel px-4 py-3">
+            <p className="text-sm font-medium text-white">Currency</p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+              Every amount uses this currency. Saved on this device.
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {CURRENCIES.map((option) => {
+                const on = option.code === currency;
+                return (
+                  <button
+                    key={option.code}
+                    type="button"
+                    className={`cur-chip ${on ? "is-on" : ""}`}
+                    aria-pressed={on}
+                    aria-label={`Use ${option.code}`}
+                    onClick={() => onCurrency(option.code)}
+                  >
+                    <span className="cur-sym">{option.symbol}</span>
+                    <span className="cur-code">{option.code}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="space-y-3">
             <p className="fact">
               <span className="fact-icon">
