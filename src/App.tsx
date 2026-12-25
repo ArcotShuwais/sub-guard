@@ -8,11 +8,15 @@ import Mascot, { type MascotMood } from "./Mascot";
 import { useCountUp } from "./useCountUp";
 import {
   CYCLE_LABEL,
+  currencySymbol,
   daysUntil,
+  defaultBudget,
   effectiveDate,
   formatDate,
   formatShortDate,
+  hasSavedBudget,
   loadBudget,
+  loadCurrency,
   loadSubs,
   markSeeded,
   money,
@@ -21,7 +25,9 @@ import {
   relativeDay,
   sampleSubs,
   saveBudget,
+  saveCurrency,
   saveSubs,
+  setActiveCurrency,
   wasSeeded,
   type Sub,
 } from "./lib";
@@ -188,6 +194,8 @@ function initialSubs(): Sub[] {
 }
 
 export default function App() {
+  // The currency must be known before the first entry is seeded or printed.
+  const [currency, setCurrency] = useState<string>(() => loadCurrency());
   const [subs, setSubs] = useState<Sub[]>(initialSubs);
   const [tab, setTab] = useState<Tab>("home");
   const [form, setForm] = useState<{ open: boolean; editing: Sub | null; prefill?: string }>({
@@ -403,7 +411,7 @@ export default function App() {
     setToast(shown ? "Test notification sent" : "Could not show a notification");
   };
 
-  const today = new Date().toLocaleDateString("en-IN", {
+  const today = new Date().toLocaleDateString(undefined, {
     weekday: "short",
     day: "2-digit",
     month: "short",
@@ -426,6 +434,15 @@ export default function App() {
   const shownMonth = useCountUp(perMonth);
   const shownYear = useCountUp(perYear);
   const shownPct = useCountUp(ringPct);
+
+  const changeCurrency = (code: string) => {
+    const next = setActiveCurrency(code);
+    saveCurrency(next.code);
+    setCurrency(next.code);
+    // A budget the user set stays as it is; a fresh one follows the currency.
+    if (!hasSavedBudget()) setBudget(defaultBudget());
+    setToast(`Currency set to ${next.code}`);
+  };
 
   const changeBudget = (next: number) => {
     setBudget(next);
@@ -494,7 +511,7 @@ export default function App() {
                     }
                   }}
                 >
-                  <Mascot mood={mood} glow={ringFull} />
+                  <Mascot mood={mood} glow={ringFull} symbol={currencySymbol()} />
                   <div className="ring-wrap mt-1">
                     <svg className="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
                       <defs>
@@ -1010,6 +1027,7 @@ export default function App() {
               <p className="text-xs leading-relaxed text-[var(--muted)]">
                 Data stays in this browser. Clearing site data erases it.
               </p>
+              <p className="tagline mt-2">Any currency, one hand.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" className="btn btn-ghost btn-sm" onClick={loadDemo}>
                   Reload sample data
@@ -1075,7 +1093,13 @@ export default function App() {
       )}
 
       {infoOpen && (
-        <InfoSheet onClose={() => setInfoOpen(false)} notifyState={notifyState} notifyOn={notifyOn} />
+        <InfoSheet
+          onClose={() => setInfoOpen(false)}
+          notifyState={notifyState}
+          notifyOn={notifyOn}
+          currency={currency}
+          onCurrency={changeCurrency}
+        />
       )}
 
       {budgetOpen && (
