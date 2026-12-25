@@ -1,6 +1,7 @@
 /**
- * Rupay, the Sub Guard mascot: a rupee coin with arms, feet, an antenna and a face.
+ * Sikka, the Sub Guard mascot: a coin with arms, feet, an antenna and a face.
  * Drawn in SVG so it stays sharp and can move. Decoration only, hidden from screen readers.
+ * The mark on the coin follows the chosen currency, or is a neutral coin sign.
  */
 
 export type MascotMood = "calm" | "worried" | "alarm" | "happy";
@@ -24,10 +25,20 @@ const ARMS: Record<MascotMood, [string, string]> = {
   happy: ["M21 40 q-9 -8 -9 -20", "M75 40 q9 -8 9 -20"],
 };
 
-export default function Mascot({ mood, glow = false }: { mood: MascotMood; glow?: boolean }) {
+export default function Mascot({
+  mood,
+  glow = false,
+  symbol = "$",
+}: {
+  mood: MascotMood;
+  glow?: boolean;
+  /** The currency symbol printed on the coin. */
+  symbol?: string;
+}) {
   const [leftArm, rightArm] = ARMS[mood];
   const text = mood === "alarm" && glow ? "Careful. The budget is used up." : MOOD_TEXT[mood];
   const eyeR = mood === "alarm" ? 5.4 : mood === "happy" ? 5 : 4.6;
+  const mark = symbol.length === 1 ? symbol : "¤";
 
   return (
     <div className={`mascot-wrap ${mood}${glow ? " glow" : ""}`} aria-hidden="true">
@@ -49,11 +60,16 @@ export default function Mascot({ mood, glow = false }: { mood: MascotMood; glow?
           <path className="mascot-antenna-stem" d="M48 13 V7" />
           <circle className="mascot-antenna-ball" cx="48" cy="5.4" r="3" />
 
-          {/* Rupee coin body. */}
+          {/* Coin body. The mark follows the chosen currency. */}
           <circle className="mascot-coin" cx="48" cy="41" r="27" />
           <circle className="mascot-rim" cx="48" cy="41" r="22.6" />
-          <text className="mascot-rupee" x="48" y="61" fontSize="9.5">
-            ₹
+          <text
+            className="mascot-mark"
+            x="48"
+            y="61"
+            fontSize={mark.length === 1 ? 9.5 : 11}
+          >
+            {mark}
           </text>
 
           {/* Feet. */}
