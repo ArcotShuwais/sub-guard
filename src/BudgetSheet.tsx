@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
-import { MAX_BUDGET, MIN_BUDGET, money0 } from "./lib";
+import { MAX_BUDGET, currencySymbol, minBudget, money0, quickBudgets } from "./lib";
 
-const QUICK = [1000, 2000, 5000, 10000];
-
-/** Small sheet to set the monthly budget in rupees. Saved on this device. */
+/** Small sheet to set the monthly budget in the chosen currency. Saved on this device. */
 export default function BudgetSheet({
   value,
   onClose,
@@ -26,8 +24,8 @@ export default function BudgetSheet({
 
   const save = () => {
     const next = Number(text.replace(/[^0-9.]/g, ""));
-    if (!Number.isFinite(next) || next < MIN_BUDGET) {
-      setError(`Use an amount from ${money0(MIN_BUDGET)} up.`);
+    if (!Number.isFinite(next) || next < minBudget()) {
+      setError(`Use an amount from ${money0(minBudget())} up.`);
       return;
     }
     onSave(Math.min(MAX_BUDGET, Math.round(next)));
@@ -56,24 +54,24 @@ export default function BudgetSheet({
           </p>
 
           <label className="budget-input">
-            <span className="budget-input-sign">₹</span>
+            <span className="budget-input-sign">{currencySymbol()}</span>
             <input
               type="number"
-              inputMode="numeric"
-              min={MIN_BUDGET}
+              inputMode="decimal"
+              min={minBudget()}
               max={MAX_BUDGET}
-              step={100}
+              step={1}
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
                 setError(null);
               }}
-              aria-label="Monthly budget in rupees"
+              aria-label="Monthly budget"
             />
           </label>
 
           <div className="flex flex-wrap gap-2">
-            {QUICK.map((amount) => (
+            {quickBudgets().map((amount) => (
               <button
                 key={amount}
                 type="button"
@@ -104,7 +102,7 @@ export default function BudgetSheet({
           </div>
 
           <p className="text-[11px] leading-relaxed text-[var(--muted-2)]">
-            Saved on this device with your entries. {money0(MIN_BUDGET)} is the smallest amount.
+            Saved on this device with your entries. {money0(minBudget())} is the smallest amount.
           </p>
         </div>
       </div>
