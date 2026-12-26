@@ -12,6 +12,26 @@ export function notifyLabel(state: NotifyState, on: boolean): string {
   return "Off. Turn on to get a reminder before a charge.";
 }
 
+/** The currency the saved amounts still use, kept so the offer comes back. */
+const CONVERT_FROM_KEY = "subguard.convertFrom";
+
+function loadConvertFrom(): string | null {
+  try {
+    return localStorage.getItem(CONVERT_FROM_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveConvertFrom(code: string | null): void {
+  try {
+    if (code) localStorage.setItem(CONVERT_FROM_KEY, code);
+    else localStorage.removeItem(CONVERT_FROM_KEY);
+  } catch {
+    // Storage blocked: the offer still shows for this visit.
+  }
+}
+
 function CheckIcon() {
   return (
     <svg
@@ -44,7 +64,7 @@ export default function InfoSheet({
   onCurrency: (code: string) => void;
 }) {
   /** The currency the saved amounts still use. Null hides the offer. */
-  const [base, setBase] = useState<string | null>(null);
+  const [base, setBase] = useState<string | null>(() => loadConvertFrom());
   const [converted, setConverted] = useState(false);
 
   useEffect(() => {
@@ -60,7 +80,9 @@ export default function InfoSheet({
 
   const pick = (code: string) => {
     if (code === currency) return;
-    setBase((seen) => seen ?? currency);
+    const seen = base ?? currency;
+    setBase(seen);
+    saveConvertFrom(seen === code ? null : seen);
     setConverted(false);
     onCurrency(code);
   };
@@ -73,6 +95,7 @@ export default function InfoSheet({
     saveSubs(done.subs);
     if (withBudget) saveBudget(done.budget);
     setBase(null);
+    saveConvertFrom(null);
     setConverted(true);
     // Read the new numbers back from this device.
     window.location.reload();
