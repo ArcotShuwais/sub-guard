@@ -44,6 +44,7 @@ import {
 } from "./notify";
 
 type Filter = "all" | "active" | "trial" | "cancelled";
+type Sort = "default" | "next";
 type Tab = "home" | "renews" | "all";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -57,6 +58,11 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "active", label: "Active" },
   { id: "trial", label: "Trials" },
   { id: "cancelled", label: "Cancelled" },
+];
+
+const SORTS: { id: Sort; label: string }[] = [
+  { id: "default", label: "Urgent first" },
+  { id: "next", label: "Next charge" },
 ];
 
 const CYCLE_SHORT: Record<Sub["cycle"], string> = {
@@ -203,6 +209,7 @@ export default function App() {
     editing: null,
   });
   const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("default");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmErase, setConfirmErase] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -265,11 +272,17 @@ export default function App() {
 
   // Keep reminders ready for the service worker, and show them here.
   useEffect(() => {
-    void saveRemindersForWorker(subs);
-    if (notifyOn && notifyState === "granted") void pushReminders(subs);
+    // A settled entry is done, so it needs no reminder.
+    const live = subs.filter((s) => !s.settled);
+    void saveRemindersForWorker(live);
+    if (notifyOn && notifyState === "granted") void pushReminders(live);
   }, [subs, notifyOn, notifyState]);
 
-  const active = useMemo(() => subs.filter((s) => s.status === "active"), [subs]);
+  // A settled entry is done: it stays in the list but counts no charge.
+  const active = useMemo(
+    () => subs.filter((s) => s.status === "active" && !s.settled),
+    [subs],
+  );
   const trials = useMemo(() => active.filter((s) => s.isTrial), [active]);
   const perMonth = useMemo(
     () => active.reduce((sum, s) => sum + monthlyCost(s), 0),
@@ -309,11 +322,19 @@ export default function App() {
       if (filter === "cancelled") return s.status === "cancelled";
       return true;
     });
+    // Soonest charge first, for a quick scan of what comes next.
+    if (sort === "next") {
+      return list.sort(
+        (a, b) => daysUntil(effectiveDate(a)) - daysUntil(effectiveDate(b)),
+      );
+    }
+    // Default: open entries, then settled ones, then cancelled; by date inside.
     return list.sort((a, b) => {
+      if (Boolean(a.settled) !== Boolean(b.settled)) return a.settled ? 1 : -1;
       if (a.status !== b.status) return a.status === "active" ? -1 : 1;
       return daysUntil(effectiveDate(a)) - daysUntil(effectiveDate(b));
     });
-  }, [subs, filter]);
+  }, [subs, filter, sort]);
 
   const openAdd = () => setForm({ open: true, editing: null });
   const openEdit = (sub: Sub) => setForm({ open: true, editing: sub });
@@ -337,6 +358,12 @@ export default function App() {
     setToast(
       nextStatus === "cancelled" ? `${sub.name} cancelled` : `${sub.name} is active again`,
     );
+  };
+
+  const toggleSettled = (sub: Sub) => {
+    const next = !sub.settled;
+    setSubs((list) => list.map((s) => (s.id === sub.id ? { ...s, settled: next } : s)));
+    setToast(next ? `${sub.name} marked settled` : `${sub.name} is open again`);
   };
 
   const toggleUnused = (sub: Sub) => {
@@ -623,6 +650,13 @@ export default function App() {
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
+                          onClick={() => toggleSettled(trial)}
+                        >
+                          Mark settled
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
                           onClick={() => openEdit(trial)}
                         >
                           Edit
@@ -874,6 +908,23 @@ export default function App() {
                 })}
               </div>
 
+              <div className="seg mt-2" role="group" aria-label="Sort entries">
+                {SORTS.map((item) => {
+                  const selected = sort === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setSort(item.id)}
+                      className={`seg-btn ${selected ? "is-on" : ""}`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               {visible.length === 0 ? (
                 <div className="mt-4">
                   <Empty
@@ -924,6 +975,11 @@ export default function App() {
                                   Cancelled
                                 </span>
                               )}
+                              {sub.settled && (
+                                <span className="rounded-full border border-[rgba(93,224,182,0.4)] bg-[rgba(93,224,182,0.1)] px-2 py-0.5 text-[10px] font-medium text-[var(--green)]">
+                                  Settled
+                                </span>
+                              )}
                             </div>
                           </div>
                           <div className="shrink-0 text-right">
@@ -942,6 +998,8 @@ export default function App() {
                         <p className="mt-3 pl-[50px] text-[11px] text-[var(--muted-2)]">
                           {isCancelled ? (
                             <>Cancelled · no charges counted</>
+                          ) : sub.settled ? (
+                            <>Settled · no charge expected</>
                           ) : sub.isTrial ? (
                             <>
                               Trial ends{" "}
@@ -979,6 +1037,15 @@ export default function App() {
                           >
                             {isCancelled ? "Reactivate" : "Mark cancelled"}
                           </button>
+                          {!isCancelled && (
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${sub.settled ? "" : "btn-ghost"}`}
+                              onClick={() => toggleSettled(sub)}
+                            >
+                              {sub.settled ? "Reopen" : "Mark settled"}
+                            </button>
+                          )}
                           {!isCancelled && (
                             <button
                               type="button"
