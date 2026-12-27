@@ -11,6 +11,8 @@ export interface Sub {
   trialEnd: string | null; // YYYY-MM-DD
   status: Status;
   unused: boolean;
+  /** Handled: trial cancelled or charge done. Kept in the list, out of the urgent list. */
+  settled?: boolean;
   createdAt: number;
 }
 
@@ -310,6 +312,7 @@ export function loadSubs(): Sub[] | null {
     return parsed.filter(isSub).map((s) => ({
       ...s,
       unused: typeof s.unused === "boolean" ? s.unused : false,
+      settled: typeof s.settled === "boolean" ? s.settled : false,
       createdAt: typeof s.createdAt === "number" ? s.createdAt : Date.now(),
     }));
   } catch {
@@ -426,6 +429,7 @@ export function sampleSubs(): Sub[] {
     trialEnd: index === 2 || index === 3 ? isoIn([0, 0, 1, 9, 0, 0][index]) : null,
     status: index === 5 ? "cancelled" : "active",
     unused: index === 0 || index === 4,
+    settled: false,
     createdAt: now,
   }));
 }
