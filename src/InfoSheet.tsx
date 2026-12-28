@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CURRENCIES, hasSavedBudget, loadBudget, loadSubs, saveBudget, saveSubs } from "./lib";
 import { convertAmounts } from "./convert";
+import { downloadBackup, importBackup } from "./backup";
 import { useBackClose } from "./useBackClose";
 import type { NotifyState } from "./notify";
 import SoundSetting from "./SoundPicker";
@@ -66,6 +67,35 @@ export default function InfoSheet({
   /** The currency the saved amounts still use. Null hides the offer. */
   const [base, setBase] = useState<string | null>(() => loadConvertFrom());
   const [converted, setConverted] = useState(false);
+  const [backupNote, setBackupNote] = useState<string | null>(null);
+  const [backupBad, setBackupBad] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const exportJson = () => {
+    const done = downloadBackup();
+    setBackupBad(!done);
+    setBackupNote(done ? "Backup file saved to your downloads." : "The browser blocked the file.");
+  };
+
+  const readFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = importBackup(String(reader.result ?? ""));
+      if (!result.ok) {
+        setBackupBad(true);
+        setBackupNote(result.reason);
+        return;
+      }
+      setBackupBad(false);
+      setBackupNote(`Loaded ${result.count} entries. Opening the app again…`);
+      window.setTimeout(() => window.location.reload(), 900);
+    };
+    reader.onerror = () => {
+      setBackupBad(true);
+      setBackupNote("The file could not be read.");
+    };
+    reader.readAsText(file);
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -210,6 +240,51 @@ export default function InfoSheet({
             <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
               Open the browser menu and pick "Add to Home screen" or "Install app". It then opens
               full screen and works offline.
+            </p>
+          </div>
+
+          <div className="panel px-4 py-3">
+            <p className="text-sm font-medium text-white">Backup</p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">
+              Save a copy of every entry as one file. Load it again on this phone or a new one.
+              No account is needed.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className="btn btn-sm" onClick={exportJson}>
+                Export JSON
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => fileRef.current?.click()}
+              >
+                Import JSON
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                aria-label="Backup file"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) readFile(file);
+                }}
+              />
+            </div>
+            {backupNote && (
+              <p
+                className={`mt-2 text-xs leading-relaxed ${
+                  backupBad ? "text-[var(--red)]" : "text-[var(--green)]"
+                }`}
+                role="status"
+              >
+                {backupNote}
+              </p>
+            )}
+            <p className="mt-2 text-[11px] leading-relaxed text-[var(--muted-2)]">
+              An import replaces the entries on this device.
             </p>
           </div>
 
