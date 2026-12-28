@@ -170,21 +170,12 @@ function priceHits(text: string): PriceHit[] {
 
 /**
  * The price that applies to the next charge.
- * "was ₹199, now ₹149" gives 149. "₹49, then ₹199" gives 199.
+ * "was ₹199, now ₹149" gives the 149 hit. "₹49, then ₹199" gives the 199 hit.
  * With no such hint, the first price wins, as before.
  */
-function findPrice(text: string): number | null {
+function pickPriceHit(text: string): PriceHit | null {
   const hits = priceHits(text);
-  if (!hits.length) {
-    // "GamePass Lite 279 pm": a bare number next to a cycle word is still a price.
-    const besideCycle = text.match(
-      /([\d][\d,]*(?:\.\d{1,2})?)\s*(?:per\s+)?(?:\/?\s*(?:month|mo|year|yr|week|wk|pm)\b)/i,
-    );
-    const raw = besideCycle?.[1];
-    if (!raw) return null;
-    const value = Number(raw.replace(/,/g, ""));
-    return Number.isFinite(value) ? value : null;
-  }
+  if (!hits.length) return null;
 
   let best = hits[0];
   let bestScore = 0;
@@ -201,7 +192,20 @@ function findPrice(text: string): number | null {
       bestScore = score;
     }
   }
-  return best.value;
+  return best;
+}
+
+function findPrice(text: string): number | null {
+  const hit = pickPriceHit(text);
+  if (hit) return hit.value;
+  // "GamePass Lite 279 pm": a bare number next to a cycle word is still a price.
+  const besideCycle = text.match(
+    /([\d][\d,]*(?:\.\d{1,2})?)\s*(?:per\s+)?(?:\/?\s*(?:month|mo|year|yr|week|wk|pm)\b)/i,
+  );
+  const raw = besideCycle?.[1];
+  if (!raw) return null;
+  const value = Number(raw.replace(/,/g, ""));
+  return Number.isFinite(value) ? value : null;
 }
 
 function findCycle(text: string): Cycle {
@@ -246,7 +250,7 @@ const LEADING_NOISE =
   /^(?:hi|hello|hey|fyi|update|notice|alert|you(?:'ve| have)?|your|then|after|now|free|for|thank you for|thanks for|payment to|payment for|payment|receipt from|receipt for|receipt|invoice from|invoice|order|charged by|charged|auto-?pay for|autopay for|subscription for|subscription|renewal for|reminder|confirmation for)\b[\s:,-]*/i;
 
 const TRAILING_NOISE =
-  /[\s:,.–-]*\b(?:subscription|plan|membership|renewal|renewals|was|were|is|are|will|be|been|charged|charge|renews|renew|for|on|at|from|by|and|to|auto-?pay|autopay|payment|trial|free|ends|end|ended|started|starting|due|today|tomorrow|now|has|have)\b\.?$/i;
+  /[\s:,.–-]*\b(?:subscription|plan|membership|renewal|renewals|was|were|is|are|will|be|been|charged|charge|renews|renew|for|on|at|from|by|and|then|after|next|to|auto-?pay|autopay|payment|trial|free|ends|end|ended|started|starting|due|today|tomorrow|now|has|have)\b\.?$/i;
 
 function cleanName(raw: string): string {
   let name = raw.replace(/\s+/g, " ").trim();
@@ -274,7 +278,7 @@ function cleanName(raw: string): string {
     .replace(new RegExp(PRICE_MARK + "\\s*[\\d][\\d,]*(?:\\.\\d{1,2})?", "gi"), " ")
     .replace(new RegExp("[\\d][\\d,]*(?:\\.\\d{1,2})?\\s*" + PRICE_MARK, "gi"), " ")
     .replace(
-      /\b(?:per|\/) ?(?:month|mo|year|yr|week|wk|annum)\b|\b(?:monthly|yearly|weekly|annual(?:ly)?|pm|p\.m\.?)\b/gi,
+      /\/ ?(?:month|mo|year|yr|week|wk)\b|\bper ?(?:month|mo|year|yr|week|wk|annum)\b|\b(?:monthly|yearly|weekly|annual(?:ly)?|pm|p\.m\.?)\b/gi,
       " ",
     )
     .replace(/\s+/g, " ")
@@ -324,10 +328,20 @@ export function parseMessage(input: string): ParseResult {
     text.match(new RegExp(`${PRICE_MARK}\\s*[\\d][\\d,]*(?:\\.\\d{1,2})?`, "i")) ??
     text.match(new RegExp(`[\\d][\\d,]*(?:\\.\\d{1,2})?\\s*${PRICE_MARK}`, "i"));
 
-  const head = moneyMatch ? text.slice(0, moneyMatch.index ?? text.length) : text;
-  const tail = moneyMatch
-    ? text.slice((moneyMatch.index ?? 0) + moneyMatch[0].length)
-    : "";
+  // Split at the price that applies next, so "₹49 for 3 months, then ₹199/mo"
+  // keeps its name and leaves "then ₹199/mo" out of it.
+  const anchor = pickPriceHit(text);
+  let headEnd = anchor ? anchor.index : moneyMatch?.index ?? text.length;
+  // Step back over the currency mark, so the head has no "₹" left at its end.
+  const mark = anchor ? text.slice(0, headEnd).match(new RegExp(`${PRICE_MARK}\\s*$`, "i")) : null;
+  if (mark) headEnd -= mark[0].length;
+
+  const head = text.slice(0, headEnd);
+  const tail = anchor
+    ? text.slice(anchor.end)
+    : moneyMatch
+      ? text.slice((moneyMatch.index ?? 0) + moneyMatch[0].length)
+      : "";
 
   // "... INR 99 debited for NewsDose Daily" names the service after "for".
   const forPart = tail.match(/\bfor\s+(.{2,200})$/i)?.[1] ?? "";
@@ -336,7 +350,8 @@ export function parseMessage(input: string): ParseResult {
   if (!name) name = cleanName(text);
   if (/^(?:of|the|a|an|and|on|to|at|in)$/i.test(name)) name = cleanName(text);
 
-  if (!name || name.length < 2) {
+  // "then ₹199/mo" with no service name must not leave a fragment like "/mo".
+  if (!name || name.length < 2 || !/[a-z]/i.test(name)) {
     return {
       ok: false,
       reason: "I could not find the service name. Type it in the name field.",
