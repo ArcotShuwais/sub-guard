@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import SubForm from "./SubForm";
 import "./tabs.css";
 import "./alive.css";
+import "./v2.css";
 import InfoSheet, { notifyLabel } from "./InfoSheet";
 import BudgetSheet from "./BudgetSheet";
 import Mascot, { type MascotMood } from "./Mascot";
@@ -17,6 +18,7 @@ import {
   hasSavedBudget,
   loadBudget,
   loadCurrency,
+  loadReminderDays,
   loadSubs,
   markSeeded,
   money,
@@ -26,11 +28,22 @@ import {
   sampleSubs,
   saveBudget,
   saveCurrency,
+  saveReminderDays,
   saveSubs,
   setActiveCurrency,
+  totalSaved,
   wasSeeded,
   type Sub,
 } from "./lib";
+import {
+  APPLE_SUBSCRIPTIONS,
+  PLAY_SUBSCRIPTIONS,
+  QUICK_ADD,
+  cancelNoteFor,
+  cancelUrlFor,
+  templateFor,
+  type ServiceTemplate,
+} from "./directory";
 import {
   askNotifications,
   downloadIcs,
@@ -46,6 +59,7 @@ import {
 type Filter = "all" | "active" | "trial" | "cancelled";
 type Sort = "default" | "next";
 type Tab = "home" | "renews" | "all";
+type Basis = "monthly" | "yearly";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "home", label: "Home" },
@@ -64,6 +78,8 @@ const SORTS: { id: Sort; label: string }[] = [
   { id: "default", label: "Urgent first" },
   { id: "next", label: "Next charge" },
 ];
+
+const REMINDER_CHOICES = [1, 2, 3];
 
 const CYCLE_SHORT: Record<Sub["cycle"], string> = {
   weekly: "/wk",
@@ -199,27 +215,63 @@ function initialSubs(): Sub[] {
   return seeded;
 }
 
+/** A store link under a warning, for a charge that came through a phone store. */
+function StoreChips() {
+  return (
+    <div className="store-row">
+      <a
+        className="store-chip"
+        href={PLAY_SUBSCRIPTIONS}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Google Play subscriptions
+      </a>
+      <a
+        className="store-chip"
+        href={APPLE_SUBSCRIPTIONS}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Apple subscriptions
+      </a>
+    </div>
+  );
+}
+
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
 export default function App() {
   // The currency must be known before the first entry is seeded or printed.
   const [currency, setCurrency] = useState<string>(() => loadCurrency());
   const [subs, setSubs] = useState<Sub[]>(initialSubs);
   const [tab, setTab] = useState<Tab>("home");
-  const [form, setForm] = useState<{ open: boolean; editing: Sub | null; prefill?: string }>({
-    open: false,
-    editing: null,
-  });
+  const [form, setForm] = useState<{
+    open: boolean;
+    editing: Sub | null;
+    prefill?: string;
+    preset?: ServiceTemplate | null;
+  }>({ open: false, editing: null });
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("default");
+  const [basis, setBasis] = useState<Basis>("monthly");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmErase, setConfirmErase] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [storageBlocked, setStorageBlocked] = useState(false);
   const [notifyState, setNotifyState] = useState<NotifyState>(() => notificationState());
   const [notifyOn, setNotifyOn] = useState<boolean>(() => readNotifyPref());
+  const [reminderDays, setReminderDays] = useState<number>(() => loadReminderDays());
   const [infoOpen, setInfoOpen] = useState(false);
   const [budget, setBudget] = useState<number>(() => loadBudget());
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [cheer, setCheer] = useState(false);
+  const [burst, setBurst] = useState(false);
+  const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
+  const [installHidden, setInstallHidden] = useState(false);
 
   useEffect(() => {
     setStorageBlocked(!saveSubs(subs));
@@ -237,6 +289,13 @@ export default function App() {
     const timer = window.setTimeout(() => setCheer(false), 1500);
     return () => window.clearTimeout(timer);
   }, [cheer]);
+
+  // The confetti burst is short: money saved, then gone.
+  useEffect(() => {
+    if (!burst) return;
+    const timer = window.setTimeout(() => setBurst(false), 1400);
+    return () => window.clearTimeout(timer);
+  }, [burst]);
 
   useEffect(() => {
     if (!confirmDelete) return;
@@ -270,13 +329,35 @@ export default function App() {
     };
   }, []);
 
+  // The install banner is for a browser. It hides once the app has its own window.
+  useEffect(() => {
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (standalone) {
+      setInstallHidden(true);
+      return;
+    }
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallEvent(event as InstallPromptEvent);
+    };
+    const onInstalled = () => setInstallHidden(true);
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
   // Keep reminders ready for the service worker, and show them here.
   useEffect(() => {
     // A settled entry is done, so it needs no reminder.
     const live = subs.filter((s) => !s.settled);
     void saveRemindersForWorker(live);
     if (notifyOn && notifyState === "granted") void pushReminders(live);
-  }, [subs, notifyOn, notifyState]);
+  }, [subs, notifyOn, notifyState, reminderDays]);
 
   // A settled entry is done: it stays in the list but counts no charge.
   const active = useMemo(
@@ -289,6 +370,11 @@ export default function App() {
     [active],
   );
   const perYear = perMonth * 12;
+  const yearlyPlans = useMemo(
+    () => active.filter((s) => s.cycle === "yearly"),
+    [active],
+  );
+  const yearlyTotal = yearlyPlans.reduce((sum, s) => sum + s.price, 0);
 
   const warnings = useMemo(
     () =>
@@ -314,6 +400,7 @@ export default function App() {
 
   const wasted = useMemo(() => active.filter((s) => s.unused), [active]);
   const wastedPerMonth = wasted.reduce((sum, s) => sum + monthlyCost(s), 0);
+  const saved = useMemo(() => totalSaved(subs), [subs]);
 
   const visible = useMemo(() => {
     const list = subs.filter((s) => {
@@ -336,8 +423,15 @@ export default function App() {
     });
   }, [subs, filter, sort]);
 
+  const openEntries = visible.filter((s) => s.status === "active" && !s.settled);
+  const closedEntries = visible.filter((s) => s.status !== "active" || s.settled);
+
   const openAdd = () => setForm({ open: true, editing: null });
   const openEdit = (sub: Sub) => setForm({ open: true, editing: sub });
+  const openPreset = (slug: string) => {
+    const preset = templateFor(slug) ?? null;
+    setForm({ open: true, editing: null, preset });
+  };
 
   const handleSave = (sub: Sub) => {
     setSubs((list) =>
@@ -349,21 +443,54 @@ export default function App() {
     setToast(`${sub.name} saved`);
   };
 
+  /** The price this entry would charge next, if it is still ahead of us. */
+  const costAvoided = (sub: Sub): number => {
+    if (sub.savedAmount && sub.savedAmount > 0) return 0;
+    return daysUntil(effectiveDate(sub)) >= 0 ? sub.price : 0;
+  };
+
+  const celebrate = (sub: Sub, amount: number) => {
+    if (amount <= 0) return;
+    setCheer(true);
+    setBurst(true);
+    setToast(`Saved ${money0(amount)} on ${sub.name}`);
+  };
+
   const toggleStatus = (sub: Sub) => {
     const nextStatus = sub.status === "active" ? "cancelled" : "active";
+    const amount = nextStatus === "cancelled" ? costAvoided(sub) : 0;
     setSubs((list) =>
-      list.map((s) => (s.id === sub.id ? { ...s, status: nextStatus } : s)),
+      list.map((s) =>
+        s.id === sub.id
+          ? { ...s, status: nextStatus, savedAmount: (s.savedAmount ?? 0) + amount }
+          : s,
+      ),
     );
-    if (nextStatus === "cancelled") setCheer(true);
-    setToast(
-      nextStatus === "cancelled" ? `${sub.name} cancelled` : `${sub.name} is active again`,
-    );
+    if (nextStatus === "cancelled") {
+      setCheer(true);
+      celebrate(sub, amount);
+      if (amount <= 0) setToast(`${sub.name} cancelled`);
+      return;
+    }
+    setToast(`${sub.name} is active again`);
   };
 
   const toggleSettled = (sub: Sub) => {
     const next = !sub.settled;
-    setSubs((list) => list.map((s) => (s.id === sub.id ? { ...s, settled: next } : s)));
-    setToast(next ? `${sub.name} marked settled` : `${sub.name} is open again`);
+    const amount = next && sub.isTrial ? costAvoided(sub) : 0;
+    setSubs((list) =>
+      list.map((s) =>
+        s.id === sub.id
+          ? { ...s, settled: next, savedAmount: (s.savedAmount ?? 0) + amount }
+          : s,
+      ),
+    );
+    if (next) {
+      celebrate(sub, amount);
+      if (amount <= 0) setToast(`${sub.name} marked settled`);
+      return;
+    }
+    setToast(`${sub.name} is open again`);
   };
 
   const toggleUnused = (sub: Sub) => {
@@ -433,9 +560,27 @@ export default function App() {
     setToast("Permission not given");
   };
 
+  const changeReminderDays = (days: number) => {
+    setReminderDays(days);
+    saveReminderDays(days);
+    void saveRemindersForWorker(subs.filter((s) => !s.settled));
+    setToast(`Reminder ${days} ${days === 1 ? "day" : "days"} before`);
+  };
+
   const testNotification = async () => {
     const shown = await showTestNotification();
     setToast(shown ? "Test notification sent" : "Could not show a notification");
+  };
+
+  const installApp = async () => {
+    if (!installEvent) return;
+    await installEvent.prompt();
+    try {
+      await installEvent.userChoice;
+    } catch {
+      // The user closed the prompt.
+    }
+    setInstallHidden(true);
   };
 
   const today = new Date().toLocaleDateString(undefined, {
@@ -462,6 +607,47 @@ export default function App() {
   const shownYear = useCountUp(perYear);
   const shownPct = useCountUp(ringPct);
 
+  /** What Sikka says about the next charge. */
+  const sikkaLine = (): string => {
+    if (subs.length === 0) return "Nothing to watch yet. Add a trial when you start one.";
+    if (warnings.length > 0) {
+      const first = warnings[0];
+      const days = daysUntil(effectiveDate(first));
+      const when =
+        days < 0
+          ? "already charged"
+          : days === 0
+            ? "ends today"
+            : days === 1
+              ? "ends tomorrow"
+              : `ends in ${days} days`;
+      return `${first.name} ${when}. Cancel today to keep the money.`;
+    }
+    if (upcoming.length > 0) {
+      const next = upcoming[0];
+      const when =
+        next.days === 0
+          ? "charges today"
+          : next.days === 1
+            ? "charges tomorrow"
+            : `charges in ${next.days} days`;
+      return `Your next hit is ${next.sub.name}. It ${when}.`;
+    }
+    return "Nothing charges in the next 30 days. Nice.";
+  };
+
+  const onSikkaTap = () => {
+    if (saved > 0) {
+      setToast(`You kept ${money0(saved)} so far.`);
+      return;
+    }
+    if (upcoming.length > 0) {
+      setToast(`Check ${upcoming[0].sub.name} before it charges.`);
+      return;
+    }
+    setToast("Paste a trial message. I read the price and the date.");
+  };
+
   const changeCurrency = (code: string) => {
     const next = setActiveCurrency(code);
     saveCurrency(next.code);
@@ -486,6 +672,186 @@ export default function App() {
         : days < 0
           ? `Ended ${Math.abs(days)} ${Math.abs(days) === 1 ? "day" : "days"} ago`
           : `Ends in ${days} days`;
+
+  /** One entry card. Used in the open list and in the settled box. */
+  const card = (sub: Sub) => {
+    const isCancelled = sub.status === "cancelled";
+    const isSettled = Boolean(sub.settled);
+    const days = daysUntil(effectiveDate(sub));
+    const perYearOf = monthlyCost(sub) * 12;
+    const cancelUrl = cancelUrlFor(sub.name, sub.cancelUrl);
+    const cancelNote = cancelNoteFor(sub.name, sub.cancelNote);
+
+    return (
+      <li key={sub.id} className={`panel p-4 ${isCancelled || isSettled ? "opacity-60" : ""}`}>
+        <div className="flex items-start justify-between gap-3">
+          <AppIcon name={sub.name} size={38} />
+          <div className="min-w-0 flex-1">
+            <p
+              className={`truncate text-[15px] font-medium ${
+                isCancelled
+                  ? "text-[var(--muted)] line-through decoration-[var(--muted-2)]"
+                  : "text-white"
+              }`}
+            >
+              {sub.name}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {sub.isTrial && !isCancelled && (
+                <span className="rounded-full border border-[rgba(255,181,77,0.45)] bg-[rgba(255,181,77,0.12)] px-2 py-0.5 text-[10px] font-medium text-[var(--amber)]">
+                  Trial
+                </span>
+              )}
+              {sub.isTrial && !isCancelled && !isSettled && days <= 3 && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    days <= 1
+                      ? "border border-[rgba(255,139,139,0.5)] bg-[rgba(255,139,139,0.16)] text-[var(--red)]"
+                      : "border border-[rgba(255,181,77,0.5)] bg-[rgba(255,181,77,0.14)] text-[var(--amber)]"
+                  }`}
+                >
+                  {days <= 0 ? "Ends today" : days === 1 ? "Ends in 24h" : `Ends in ${days} days`}
+                </span>
+              )}
+              {sub.unused && !isCancelled && (
+                <span className="rounded-full border border-[rgba(255,139,139,0.4)] bg-[rgba(255,139,139,0.1)] px-2 py-0.5 text-[10px] font-medium text-[var(--red)]">
+                  Unused
+                </span>
+              )}
+              {isCancelled && (
+                <span className="rounded-full border border-[var(--line-strong)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted-2)]">
+                  Cancelled
+                </span>
+              )}
+              {isSettled && (
+                <span className="rounded-full border border-[rgba(93,224,182,0.4)] bg-[rgba(93,224,182,0.1)] px-2 py-0.5 text-[10px] font-medium text-[var(--green)]">
+                  Settled
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="display tnum text-[15px] text-white">
+              {money(sub.price)}
+              <span className="text-[11px] text-[var(--muted-2)]">{CYCLE_SHORT[sub.cycle]}</span>
+            </p>
+            <p className="tnum text-[10px] text-[var(--muted-2)]">
+              {basis === "monthly"
+                ? `≈ ${money0(monthlyCost(sub))}/mo`
+                : `≈ ${money0(perYearOf)}/yr`}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-3 pl-[50px] text-[11px] text-[var(--muted-2)]">
+          {isCancelled ? (
+            <>Cancelled · no charges counted</>
+          ) : isSettled ? (
+            <>Settled · no charge expected</>
+          ) : sub.isTrial ? (
+            <>
+              <p>
+                Free trial ends{" "}
+                <span className="tnum text-[var(--green-soft)]">
+                  {formatShortDate(effectiveDate(sub))}
+                </span>
+                {" · "}
+                <span className={days <= 2 ? "font-semibold text-[var(--amber)]" : ""}>
+                  {relativeDay(days)}
+                </span>
+              </p>
+              <p className="split-line mt-0.5">
+                Free trial → auto-renews at {money(sub.price)}
+                {CYCLE_LABEL[sub.cycle]}
+              </p>
+            </>
+          ) : (
+            <>
+              Renews{" "}
+              <span className="tnum text-[var(--green-soft)]">
+                {formatShortDate(effectiveDate(sub))}
+              </span>
+              {" · "}
+              {relativeDay(days)}
+            </>
+          )}
+        </div>
+
+        <div className="row-actions mt-3 pl-[50px]">
+          {!isCancelled && <UnusedToggle sub={sub} onToggle={toggleUnused} />}
+          <button type="button" className="btn btn-sm" onClick={() => openEdit(sub)}>
+            Edit
+          </button>
+          {cancelUrl && !isCancelled && !isSettled && (
+            <a
+              className="btn btn-sm"
+              href={cancelUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Go Cancel →
+            </a>
+          )}
+          <button
+            type="button"
+            className={`btn btn-sm ${isCancelled ? "" : "btn-amber"}`}
+            onClick={() => toggleStatus(sub)}
+          >
+            {isCancelled ? "Reactivate" : "Mark cancelled"}
+          </button>
+          {!isCancelled && (
+            <button
+              type="button"
+              className={`btn btn-sm ${sub.settled ? "" : "btn-ghost"}`}
+              onClick={() => toggleSettled(sub)}
+            >
+              {sub.settled ? "Reopen" : "Mark settled"}
+            </button>
+          )}
+          {!isCancelled && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => downloadIcs(sub)}
+            >
+              Calendar
+            </button>
+          )}
+          {confirmDelete === sub.id ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => remove(sub)}
+                autoFocus
+              >
+                Confirm delete
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setConfirmDelete(null)}
+              >
+                Keep
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => remove(sub)}
+            >
+              Delete
+            </button>
+          )}
+        </div>
+
+        {cancelNote && !isCancelled && !isSettled && (
+          <p className="cancel-note pl-[50px]">{cancelNote}</p>
+        )}
+      </li>
+    );
+  };
 
   return (
     <div className="min-h-dvh">
@@ -513,16 +879,46 @@ export default function App() {
             </span>
             <span className="trust-more">Details</span>
           </button>
+
+          <div className="quick-row mt-3" role="group" aria-label="Add a common service">
+            {QUICK_ADD.map((slug) => {
+              const preset = templateFor(slug);
+              if (!preset) return null;
+              return (
+                <button
+                  key={slug}
+                  type="button"
+                  className="quick-chip"
+                  onClick={() => openPreset(slug)}
+                  aria-label={`Add ${preset.name}`}
+                >
+                  {preset.name}
+                  {preset.defaultTrialDays > 0 && <span>{preset.defaultTrialDays}d</span>}
+                </button>
+              );
+            })}
+          </div>
         </header>
 
         {tab === "home" && (
           <div className="space-y-4">
             {subs.length === 0 ? (
-              <Empty
-                line="No entries yet. Add a trial or a subscription to see your monthly spend."
-                action="Add first entry"
-                onClick={openAdd}
-              />
+              <section className="panel empty-state rise px-5 py-7 text-center">
+                <Mascot
+                  mood="calm"
+                  symbol={currencySymbol()}
+                  line="Relaxed. No charges to watch yet."
+                  onTap={() =>
+                    setToast("Paste a bank message in the form. I read the name, the price and the date.")
+                  }
+                />
+                <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">
+                  Paste a trial or tap + to protect your wallet.
+                </p>
+                <button type="button" className="btn btn-primary mt-4 w-full" onClick={openAdd}>
+                  Add first entry
+                </button>
+              </section>
             ) : (
               <section>
                 <div
@@ -538,7 +934,17 @@ export default function App() {
                     }
                   }}
                 >
-                  <Mascot mood={mood} glow={ringFull} symbol={currencySymbol()} />
+                  {/* A tap on Sikka gives a tip, not the budget sheet. */}
+                  <span className="block" onClick={(event) => event.stopPropagation()}>
+                    <Mascot
+                      mood={mood}
+                      glow={ringFull}
+                      symbol={currencySymbol()}
+                      line={sikkaLine()}
+                      confetti={burst}
+                      onTap={onSikkaTap}
+                    />
+                  </span>
                   <div className="ring-wrap mt-1">
                     <svg className="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
                       <defs>
@@ -625,6 +1031,8 @@ export default function App() {
                   const end = effectiveDate(trial);
                   const days = daysUntil(end);
                   const ended = days < 0;
+                  const cancelUrl = cancelUrlFor(trial.name, trial.cancelUrl);
+                  const cancelNote = cancelNoteFor(trial.name, trial.cancelNote);
                   return (
                     <div
                       key={trial.id}
@@ -636,10 +1044,23 @@ export default function App() {
                       </p>
                       <p className="display mt-1.5 text-[1.5rem] leading-tight">{trial.name}</p>
                       <p className="tnum mt-1 text-sm">
-                        {whenLabel(days)} · {money(trial.price)} {CYCLE_LABEL[trial.cycle]}
+                        {whenLabel(days)} · {formatDate(end)}
                       </p>
-                      <p className="tnum mt-0.5 text-xs text-[var(--muted)]">{formatDate(end)}</p>
+                      <p className="split-line tnum mt-1 text-sm font-semibold">
+                        Free trial → auto-renews at {money(trial.price)}
+                        {CYCLE_LABEL[trial.cycle]}
+                      </p>
                       <div className="mt-4 flex flex-wrap gap-2">
+                        {cancelUrl && (
+                          <a
+                            className="btn btn-sm"
+                            href={cancelUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Go Cancel →
+                          </a>
+                        )}
                         <button
                           type="button"
                           className="btn btn-amber btn-sm"
@@ -669,13 +1090,16 @@ export default function App() {
                           Add to calendar
                         </button>
                       </div>
+                      {cancelNote && <p className="cancel-note">{cancelNote}</p>}
+                      <p className="cancel-note">Paid through a phone store? Cancel there:</p>
+                      <StoreChips />
                     </div>
                   );
                 })}
               </section>
             )}
 
-            <section className="panel px-5 py-4" aria-labelledby="notify-title">
+            <section aria-labelledby="notify-title" className="panel px-5 py-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 id="notify-title" className="text-sm font-medium text-white">
@@ -697,9 +1121,28 @@ export default function App() {
                   <span className="switch-knob" />
                 </button>
               </div>
-              <p className="mt-3 text-[11px] leading-relaxed text-[var(--muted-2)]">
-                A trial ending in 2 days, or a charge today. Reminders come from this app on this
-                phone. There is no server.
+
+              <p className="mt-3 text-[11px] text-[var(--muted-2)]">Warn me before a charge</p>
+              <div className="seg seg-3 mt-2" role="group" aria-label="Reminder timing">
+                {REMINDER_CHOICES.map((days) => {
+                  const on = reminderDays === days;
+                  return (
+                    <button
+                      key={days}
+                      type="button"
+                      aria-pressed={on}
+                      className={`seg-btn ${on ? "is-on" : ""}`}
+                      onClick={() => changeReminderDays(days)}
+                    >
+                      {days} {days === 1 ? "day" : "days"}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--muted-2)]">
+                A reminder {reminderDays} {reminderDays === 1 ? "day" : "days"} before a trial ends,
+                and on the charge day. Reminders come from this app on this phone. There is no
+                server.
               </p>
               <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted-2)]">
                 Your alert sound plays while the app is open or when the phone runs the background
@@ -721,16 +1164,32 @@ export default function App() {
               </div>
             </section>
 
-            {wasted.length > 0 && (
-              <section aria-label="Wasted money">
-                <div className="alert-card ended px-5 py-4">
-                  <p className="text-[11px] font-semibold tracking-[0.16em] text-[var(--red)]">
+            <section aria-label="Money stopped and money wasted">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="alert-card ended px-4 py-4">
+                  <p className="text-[10px] font-semibold tracking-[0.14em] text-[var(--red)]">
                     WASTED MONEY
                   </p>
-                  <p className="display tnum mt-1.5 text-2xl leading-none">
-                    {money0(wastedPerMonth)} a month
+                  <p className="display tnum mt-1.5 text-[1.35rem] leading-none">
+                    {money0(wastedPerMonth)}
                   </p>
-                  <p className="tnum mt-2 text-xs text-[var(--muted)]">
+                  <p className="tnum mt-1.5 text-[11px] text-[var(--muted)]">a month</p>
+                </div>
+                <div className="panel saved-card px-4 py-4">
+                  <p className="text-[10px] font-semibold tracking-[0.14em] text-[var(--green)]">
+                    MONEY SAVED
+                  </p>
+                  <p className="display tnum mt-1.5 text-[1.35rem] leading-none text-[var(--green)]">
+                    {money0(saved)}
+                  </p>
+                  <p className="tnum mt-1.5 text-[11px] text-[var(--muted)]">
+                    charges stopped in time
+                  </p>
+                </div>
+              </div>
+              {wasted.length > 0 && (
+                <div className="panel mt-3 px-4 py-4">
+                  <p className="text-[11px] text-[var(--muted)]">
                     {wasted.length} {wasted.length === 1 ? "item" : "items"} you marked unused ·{" "}
                     {money0(wastedPerMonth * 12)} a year
                   </p>
@@ -743,21 +1202,47 @@ export default function App() {
                     ))}
                   </ul>
                 </div>
-              </section>
-            )}
+              )}
+            </section>
 
             <section aria-label="Totals">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="flex items-center justify-between gap-3 px-1">
+                <h2 className="panel-title">Totals</h2>
+                <div className="seg seg-2 w-[170px]" role="group" aria-label="Monthly or yearly">
+                  <button
+                    type="button"
+                    aria-pressed={basis === "monthly"}
+                    className={`seg-btn ${basis === "monthly" ? "is-on" : ""}`}
+                    onClick={() => setBasis("monthly")}
+                  >
+                    Monthly
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={basis === "yearly"}
+                    className={`seg-btn ${basis === "yearly" ? "is-on" : ""}`}
+                    onClick={() => setBasis("yearly")}
+                  >
+                    Yearly
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-4">
                 <div className="panel px-4 py-4">
-                  <p className="text-[11px] text-[var(--muted)]">Per month</p>
+                  <p className="text-[11px] text-[var(--muted)]">
+                    {basis === "monthly" ? "Per month" : "Per year"}
+                  </p>
                   <p className="display tnum mt-2 text-[1.55rem] leading-none text-[var(--green)]">
-                    {money0(shownMonth)}
+                    {money0(basis === "monthly" ? shownMonth : shownYear)}
                   </p>
                 </div>
                 <div className="panel px-4 py-4">
-                  <p className="text-[11px] text-[var(--muted)]">Per year</p>
+                  <p className="text-[11px] text-[var(--muted)]">Yearly plans</p>
                   <p className="display tnum mt-2 text-[1.55rem] leading-none text-[var(--amber)]">
-                    {money0(shownYear)}
+                    {money0(yearlyTotal)}
+                  </p>
+                  <p className="tnum mt-1 text-[10px] text-[var(--muted-2)]">
+                    {yearlyPlans.length} {yearlyPlans.length === 1 ? "plan" : "plans"} a year
                   </p>
                 </div>
                 <div className="panel px-4 py-4">
@@ -774,6 +1259,23 @@ export default function App() {
                 </div>
               </div>
             </section>
+
+            {installEvent && !installHidden && (
+              <div className="install-bar">
+                <p>Add Sub Guard to your home screen. It opens full screen and works offline.</p>
+                <button type="button" className="btn btn-sm" onClick={installApp}>
+                  Install
+                </button>
+                <button
+                  type="button"
+                  className="install-close"
+                  aria-label="Hide the install banner"
+                  onClick={() => setInstallHidden(true)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -925,7 +1427,32 @@ export default function App() {
                 })}
               </div>
 
-              {visible.length === 0 ? (
+              {filter === "all" ? (
+                <>
+                  {openEntries.length === 0 ? (
+                    <div className="mt-4">
+                      <Empty
+                        line={
+                          subs.length === 0
+                            ? "No entries yet. Add a free trial or a subscription to start."
+                            : "Nothing open. Your settled entries are below."
+                        }
+                        action={subs.length === 0 ? "Add first entry" : "Add an entry"}
+                        onClick={openAdd}
+                      />
+                    </div>
+                  ) : (
+                    <ul className="mt-4 space-y-4">{openEntries.map((sub) => card(sub))}</ul>
+                  )}
+
+                  {closedEntries.length > 0 && (
+                    <details className="settled-box">
+                      <summary>Settled ({closedEntries.length})</summary>
+                      <ul className="mt-1 space-y-3">{closedEntries.map((sub) => card(sub))}</ul>
+                    </details>
+                  )}
+                </>
+              ) : visible.length === 0 ? (
                 <div className="mt-4">
                   <Empty
                     line={
@@ -941,152 +1468,7 @@ export default function App() {
                   />
                 </div>
               ) : (
-                <ul className="mt-4 space-y-4">
-                  {visible.map((sub) => {
-                    const isCancelled = sub.status === "cancelled";
-                    const days = daysUntil(effectiveDate(sub));
-                    return (
-                      <li key={sub.id} className={`panel p-4 ${isCancelled ? "opacity-60" : ""}`}>
-                        <div className="flex items-start justify-between gap-3">
-                          <AppIcon name={sub.name} size={38} />
-                          <div className="min-w-0 flex-1">
-                            <p
-                              className={`truncate text-[15px] font-medium ${
-                                isCancelled
-                                  ? "text-[var(--muted)] line-through decoration-[var(--muted-2)]"
-                                  : "text-white"
-                              }`}
-                            >
-                              {sub.name}
-                            </p>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {sub.isTrial && !isCancelled && (
-                                <span className="rounded-full border border-[rgba(255,181,77,0.45)] bg-[rgba(255,181,77,0.12)] px-2 py-0.5 text-[10px] font-medium text-[var(--amber)]">
-                                  Trial
-                                </span>
-                              )}
-                              {sub.unused && !isCancelled && (
-                                <span className="rounded-full border border-[rgba(255,139,139,0.4)] bg-[rgba(255,139,139,0.1)] px-2 py-0.5 text-[10px] font-medium text-[var(--red)]">
-                                  Unused
-                                </span>
-                              )}
-                              {isCancelled && (
-                                <span className="rounded-full border border-[var(--line-strong)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted-2)]">
-                                  Cancelled
-                                </span>
-                              )}
-                              {sub.settled && (
-                                <span className="rounded-full border border-[rgba(93,224,182,0.4)] bg-[rgba(93,224,182,0.1)] px-2 py-0.5 text-[10px] font-medium text-[var(--green)]">
-                                  Settled
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <p className="display tnum text-[15px] text-white">
-                              {money(sub.price)}
-                              <span className="text-[11px] text-[var(--muted-2)]">
-                                {CYCLE_SHORT[sub.cycle]}
-                              </span>
-                            </p>
-                            <p className="tnum text-[10px] text-[var(--muted-2)]">
-                              ≈ {money0(monthlyCost(sub))}/mo
-                            </p>
-                          </div>
-                        </div>
-
-                        <p className="mt-3 pl-[50px] text-[11px] text-[var(--muted-2)]">
-                          {isCancelled ? (
-                            <>Cancelled · no charges counted</>
-                          ) : sub.settled ? (
-                            <>Settled · no charge expected</>
-                          ) : sub.isTrial ? (
-                            <>
-                              Trial ends{" "}
-                              <span className="tnum text-[var(--green-soft)]">
-                                {formatShortDate(effectiveDate(sub))}
-                              </span>
-                              {" · "}
-                              <span
-                                className={days <= 2 ? "font-semibold text-[var(--amber)]" : ""}
-                              >
-                                {relativeDay(days)}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              Renews{" "}
-                              <span className="tnum text-[var(--green-soft)]">
-                                {formatShortDate(effectiveDate(sub))}
-                              </span>
-                              {" · "}
-                              {relativeDay(days)}
-                            </>
-                          )}
-                        </p>
-
-                        <div className="row-actions mt-3 pl-[50px]">
-                          {!isCancelled && <UnusedToggle sub={sub} onToggle={toggleUnused} />}
-                          <button type="button" className="btn btn-sm" onClick={() => openEdit(sub)}>
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className={`btn btn-sm ${isCancelled ? "" : "btn-amber"}`}
-                            onClick={() => toggleStatus(sub)}
-                          >
-                            {isCancelled ? "Reactivate" : "Mark cancelled"}
-                          </button>
-                          {!isCancelled && (
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${sub.settled ? "" : "btn-ghost"}`}
-                              onClick={() => toggleSettled(sub)}
-                            >
-                              {sub.settled ? "Reopen" : "Mark settled"}
-                            </button>
-                          )}
-                          {!isCancelled && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => downloadIcs(sub)}
-                            >
-                              Calendar
-                            </button>
-                          )}
-                          {confirmDelete === sub.id ? (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-danger btn-sm"
-                                onClick={() => remove(sub)}
-                                autoFocus
-                              >
-                                Confirm delete
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={() => setConfirmDelete(null)}
-                              >
-                                Keep
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => remove(sub)}
-                            >
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <ul className="mt-4 space-y-4">{visible.map((sub) => card(sub))}</ul>
               )}
             </section>
 
@@ -1177,6 +1559,7 @@ export default function App() {
         <SubForm
           initial={form.editing}
           prefill={form.prefill}
+          preset={form.preset ?? null}
           onSave={handleSave}
           onClose={() => setForm({ open: false, editing: null })}
         />
