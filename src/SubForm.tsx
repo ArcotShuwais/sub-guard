@@ -10,6 +10,7 @@ import {
   uid,
 } from "./lib";
 import { parseMessage } from "./parse";
+import { findServiceTemplate, type ServiceTemplate } from "./directory";
 import { useBackClose } from "./useBackClose";
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   onClose: () => void;
   /** Text shared into the app, or pasted before the form opened. */
   prefill?: string | null;
+  /** A known service picked from a quick-add chip. */
+  preset?: ServiceTemplate | null;
 }
 
 interface Draft {
@@ -28,12 +31,14 @@ interface Draft {
   isTrial: boolean;
   trialEnd: string;
   unused: boolean;
+  cancelUrl: string;
+  cancelNote: string;
 }
 
 const MAX_NAME = 80;
 const NAME_TOO_LONG = `The name is too long. Use ${MAX_NAME} letters or less.`;
 
-function draftFrom(sub: Sub | null): Draft {
+function draftFrom(sub: Sub | null, preset?: ServiceTemplate | null): Draft {
   if (sub) {
     return {
       name: sub.name,
@@ -43,6 +48,22 @@ function draftFrom(sub: Sub | null): Draft {
       isTrial: sub.isTrial,
       trialEnd: sub.trialEnd ?? isoIn(7),
       unused: sub.unused,
+      cancelUrl: sub.cancelUrl ?? "",
+      cancelNote: sub.cancelNote ?? "",
+    };
+  }
+  if (preset) {
+    const days = preset.defaultTrialDays;
+    return {
+      name: preset.name,
+      price: "",
+      cycle: preset.defaultCycle,
+      nextRenewal: isoIn(days > 0 ? days : 30),
+      isTrial: days > 0,
+      trialEnd: isoIn(days > 0 ? days : 7),
+      unused: false,
+      cancelUrl: preset.cancelUrl,
+      cancelNote: preset.cancelNote ?? "",
     };
   }
   return {
@@ -53,11 +74,13 @@ function draftFrom(sub: Sub | null): Draft {
     isTrial: false,
     trialEnd: isoIn(7),
     unused: false,
+    cancelUrl: "",
+    cancelNote: "",
   };
 }
 
-export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(initial));
+export default function SubForm({ initial, onSave, onClose, prefill, preset }: Props) {
+  const [draft, setDraft] = useState<Draft>(() => draftFrom(initial, preset));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [paste, setPaste] = useState(prefill ?? "");
   const [parsed, setParsed] = useState<{
@@ -86,6 +109,8 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
       setParsed({ ok: false, message: result.reason });
       return;
     }
+    // A known service brings its cancel page with it.
+    const known = findServiceTemplate(result.draft.name);
     setDraft((d) => ({
       ...d,
       name: result.draft.name,
@@ -94,6 +119,8 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
       isTrial: result.draft.isTrial,
       trialEnd: result.draft.date ?? d.trialEnd,
       nextRenewal: result.draft.date ?? d.nextRenewal,
+      cancelUrl: d.cancelUrl || known?.cancelUrl || "",
+      cancelNote: d.cancelNote || known?.cancelNote || "",
     }));
     // The same rule as a typed name: keep it, and say when it is too long.
     setErrors(result.draft.name.length > MAX_NAME ? { name: NAME_TOO_LONG } : {});
@@ -138,6 +165,7 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
     }
 
     const status: Status = initial?.status ?? "active";
+    const known = findServiceTemplate(name);
     const sub: Sub = {
       id: initial?.id ?? uid(),
       createdAt: initial?.createdAt ?? Date.now(),
@@ -149,6 +177,10 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
       trialEnd: draft.isTrial ? draft.trialEnd : null,
       status,
       unused: draft.unused,
+      settled: initial?.settled ?? false,
+      savedAmount: initial?.savedAmount ?? 0,
+      cancelUrl: draft.cancelUrl || known?.cancelUrl,
+      cancelNote: draft.cancelNote || known?.cancelNote,
     };
     onSave(sub);
   };
@@ -298,6 +330,12 @@ export default function SubForm({ initial, onSave, onClose, prefill }: Props) {
               <p className="mt-1 text-xs text-[var(--red)]">{errors.nextRenewal}</p>
             )}
           </div>
+
+          {draft.cancelUrl && (
+            <p className="text-[11px] leading-relaxed text-[var(--muted-2)]">
+              Cancel page saved. The entry gets a Go Cancel button.
+            </p>
+          )}
 
           <div className="panel px-4 py-3">
             <div className="flex items-center justify-between gap-3">
