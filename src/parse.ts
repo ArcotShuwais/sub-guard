@@ -1,7 +1,6 @@
 /** Read a payment message or SMS into a draft sub. Local only, no network. */
 
 export type Cycle = "weekly" | "monthly" | "yearly";
-
 export interface ParsedDraft {
   name: string;
   price: number;
@@ -131,20 +130,78 @@ function guessYear(month: number, day: number): string | null {
   return thisYear;
 }
 
+/** A word before a price that marks it as the old price, not the next charge. */
+const OLD_PRICE_CUE =
+  /\b(?:was|were|instead\s+of|off|save|saved|saving|old|regular|list|previous|previously|before|originally|discount|usually|normally|worth|intro|introductory)\b[^\d]{0,14}$/i;
+/** A word before a price that marks it as the price that applies next. */
+const NEXT_PRICE_CUE =
+  /\b(?:now|then|after|new|renews?|renewal|charges?|charged|pay|pays|paying|costs?|autopay|auto-?pay|thereafter|next|becomes?|continues?|onwards)\b[^\d]{0,14}$/i;
+
+interface PriceHit {
+  value: number;
+  index: number;
+  end: number;
+}
+
+/** Every price in the text, with the place it sits at. */
+function priceHits(text: string): PriceHit[] {
+  const hits: PriceHit[] = [];
+  const patterns = [
+    new RegExp(`${PRICE_MARK}\\s*([\\d][\\d,]*(?:\\.\\d{1,2})?)`, "gi"),
+    new RegExp(`([\\d][\\d,]*(?:\\.\\d{1,2})?)\\s*${PRICE_MARK}`, "gi"),
+  ];
+  for (const pattern of patterns) {
+    pattern.lastIndex = 0;
+    let match = pattern.exec(text);
+    while (match) {
+      const digits = match[1];
+      const value = Number(digits.replace(/,/g, ""));
+      if (Number.isFinite(value)) {
+        const index = (match.index ?? 0) + match[0].indexOf(digits);
+        if (!hits.some((hit) => hit.index === index)) {
+          hits.push({ value, index, end: index + digits.length });
+        }
+      }
+      match = pattern.exec(text);
+    }
+  }
+  return hits.sort((a, b) => a.index - b.index);
+}
+
+/**
+ * The price that applies to the next charge.
+ * "was ₹199, now ₹149" gives 149. "₹49, then ₹199" gives 199.
+ * With no such hint, the first price wins, as before.
+ */
 function findPrice(text: string): number | null {
-  const before = text.match(new RegExp(`${PRICE_MARK}\\s*([\\d][\\d,]*(?:\\.\\d{1,2})?)`, "i"));
-  const after = text.match(
-    new RegExp(`([\\d][\\d,]*(?:\\.\\d{1,2})?)\\s*${PRICE_MARK}`, "i"),
-  );
-  // "GamePass Lite 279 pm": a bare number next to a cycle word is still a price.
-  const besideCycle = text.match(
-    /([\d][\d,]*(?:\.\d{1,2})?)\s*(?:per\s+)?(?:\/?\s*(?:month|mo|year|yr|week|wk|pm)\b)/i,
-  );
-  const raw = before?.[1] ?? after?.[1] ?? besideCycle?.[1];
-  if (!raw) return null;
-  const value = Number(raw.replace(/,/g, ""));
-  if (!Number.isFinite(value)) return null;
-  return value;
+  const hits = priceHits(text);
+  if (!hits.length) {
+    // "GamePass Lite 279 pm": a bare number next to a cycle word is still a price.
+    const besideCycle = text.match(
+      /([\d][\d,]*(?:\.\d{1,2})?)\s*(?:per\s+)?(?:\/?\s*(?:month|mo|year|yr|week|wk|pm)\b)/i,
+    );
+    const raw = besideCycle?.[1];
+    if (!raw) return null;
+    const value = Number(raw.replace(/,/g, ""));
+    return Number.isFinite(value) ? value : null;
+  }
+
+  let best = hits[0];
+  let bestScore = 0;
+  for (const hit of hits) {
+    const before = text.slice(Math.max(0, hit.index - 26), hit.index);
+    const after = text.slice(hit.end, hit.end + 12);
+    let score = 0;
+    if (NEXT_PRICE_CUE.test(before)) score += 2;
+    if (OLD_PRICE_CUE.test(before)) score -= 2;
+    // "₹199/mo after the trial": this price itself is the one that comes next.
+    if (/^\s*(?:after|onwards|thereafter|afterwards)\b/i.test(after)) score += 2;
+    if (score > bestScore || (score === bestScore && score > 0 && hit.index > best.index)) {
+      best = hit;
+      bestScore = score;
+    }
+  }
+  return best.value;
 }
 
 function findCycle(text: string): Cycle {
