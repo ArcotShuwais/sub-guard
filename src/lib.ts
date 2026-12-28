@@ -13,6 +13,12 @@ export interface Sub {
   unused: boolean;
   /** Handled: trial cancelled or charge done. Kept in the list, out of the urgent list. */
   settled?: boolean;
+  /** The cancel page for this service. */
+  cancelUrl?: string;
+  /** A short note about how to cancel this service. */
+  cancelNote?: string;
+  /** Money this entry saved the user, when they stopped the charge. */
+  savedAmount?: number;
   createdAt: number;
 }
 
@@ -287,6 +293,21 @@ export function uid(): string {
   return `s-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/** Keep only entries this version can read, and fill fields added later. */
+export function normalizeSubs(parsed: unknown): Sub[] | null {
+  if (!Array.isArray(parsed)) return null;
+  return parsed.filter(isSub).map((s) => ({
+    ...s,
+    unused: typeof s.unused === "boolean" ? s.unused : false,
+    settled: typeof s.settled === "boolean" ? s.settled : false,
+    cancelUrl: typeof s.cancelUrl === "string" ? s.cancelUrl : undefined,
+    cancelNote: typeof s.cancelNote === "string" ? s.cancelNote : undefined,
+    savedAmount:
+      typeof s.savedAmount === "number" && Number.isFinite(s.savedAmount) ? s.savedAmount : 0,
+    createdAt: typeof s.createdAt === "number" ? s.createdAt : Date.now(),
+  }));
+}
+
 function isSub(value: unknown): value is Sub {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;
@@ -307,14 +328,7 @@ export function loadSubs(): Sub[] | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw === null) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    return parsed.filter(isSub).map((s) => ({
-      ...s,
-      unused: typeof s.unused === "boolean" ? s.unused : false,
-      settled: typeof s.settled === "boolean" ? s.settled : false,
-      createdAt: typeof s.createdAt === "number" ? s.createdAt : Date.now(),
-    }));
+    return normalizeSubs(JSON.parse(raw));
   } catch {
     return null;
   }
@@ -327,6 +341,38 @@ export function saveSubs(subs: Sub[]): boolean {
   } catch {
     return false;
   }
+}
+
+/* ---------- Reminder timing ---------- */
+
+export const REMINDER_DAYS_KEY = "subguard.reminderDays";
+
+/** 1, 2 or 3 days before the charge. */
+export function loadReminderDays(): 1 | 2 | 3 {
+  try {
+    const value = Number(localStorage.getItem(REMINDER_DAYS_KEY));
+    if (value === 1 || value === 2 || value === 3) return value;
+  } catch {
+    // Storage blocked: use the default.
+  }
+  return 2;
+}
+
+export function saveReminderDays(days: number): boolean {
+  const value = days === 1 || days === 3 ? days : 2;
+  try {
+    localStorage.setItem(REMINDER_DAYS_KEY, String(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------- Money saved ---------- */
+
+/** Money the user kept, because they stopped a charge in time. */
+export function totalSaved(subs: Sub[]): number {
+  return subs.reduce((sum, sub) => sum + (sub.savedAmount ?? 0), 0);
 }
 
 /* ---------- Monthly budget ---------- */
@@ -430,6 +476,7 @@ export function sampleSubs(): Sub[] {
     status: index === 5 ? "cancelled" : "active",
     unused: index === 0 || index === 4,
     settled: false,
+    savedAmount: 0,
     createdAt: now,
   }));
 }
