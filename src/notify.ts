@@ -1,4 +1,4 @@
-import { daysUntil, effectiveDate, money, type Sub } from "./lib";
+import { daysUntil, effectiveDate, loadReminderDays, money, type Sub } from "./lib";
 import { playSelected } from "./sound";
 
 /** Notifications and calendar files. No server: the phone and this tab do the work. */
@@ -72,13 +72,14 @@ async function show(reminder: Reminder): Promise<void> {
   note.onclick = () => window.focus();
 }
 
-/** Trial ends in 2 days or less, or a charge lands today. */
+/** Trial ends within the chosen warning window, or a charge lands today. */
 export function remindersFor(subs: Sub[]): Reminder[] {
   const out: Reminder[] = [];
+  const warn = loadReminderDays();
   for (const sub of subs) {
     if (sub.status !== "active") continue;
     const days = daysUntil(effectiveDate(sub));
-    if (sub.isTrial && days >= 0 && days <= 2) {
+    if (sub.isTrial && days >= 0 && days <= warn) {
       out.push({
         key: `trial-${sub.id}-${effectiveDate(sub)}`,
         title:
@@ -210,7 +211,7 @@ function nextDay(iso: string): string {
   ).padStart(2, "0")}`;
 }
 
-/** A valid VCALENDAR with one all-day event and a reminder one day before. */
+/** A valid VCALENDAR with one all-day event and a reminder before it. */
 export function buildIcs(sub: Sub): string {
   const day = effectiveDate(sub);
   const when = sub.isTrial ? "trial ends" : "charges";
@@ -234,7 +235,7 @@ export function buildIcs(sub: Sub): string {
     `DESCRIPTION:${icsEscape(description)}`,
     "TRANSP:TRANSPARENT",
     "BEGIN:VALARM",
-    "TRIGGER:-P1D",
+    `TRIGGER:-P${loadReminderDays()}D`,
     "ACTION:DISPLAY",
     `DESCRIPTION:${icsEscape(title)}`,
     "END:VALARM",
