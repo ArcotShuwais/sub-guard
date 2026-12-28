@@ -11,6 +11,8 @@ export interface ParsedDraft {
   isTrial: boolean;
   /** The currency named in the text, e.g. USD. Null when the text has none. */
   currency: string | null;
+  /** Free days named in the text, e.g. "7-day free trial". */
+  trialDays: number | null;
 }
 
 /** Every code and symbol the reader understands. */
@@ -24,8 +26,9 @@ const SYMBOL_CODE: Record<string, string> = {
   "¥": "JPY",
 };
 
-/** The currency a message names, from a code or a symbol. */
+/** The currency a message names, from a code, a symbol or a word. */
 export function findCurrency(text: string): string | null {
+  if (/\brupees?\b|\brs\.?\s?\d/i.test(text)) return "INR";
   const code = text.match(CURRENCY_CODES)?.[1];
   if (code) return code.toUpperCase();
   const symbol = text.match(CURRENCY_SYMBOLS)?.[0];
@@ -154,8 +157,36 @@ function findCycle(text: string): Cycle {
   return "monthly";
 }
 
+/** Free trial length in days, from a phrase such as "7-day free trial". */
+export function findTrialDays(text: string): number | null {
+  const patterns = [
+    /(\d{1,3})\s*[- ]\s*days?\s*(?:free\s*)?trial/i,
+    /(?:free\s*)?trial\s*(?:lasts?|for|of)?\s*(\d{1,3})\s*days?/i,
+    /free\s+for\s+(\d{1,3})\s*days?/i,
+    /no\s+charge\s+for\s+(\d{1,3})\s*days?/i,
+    /(\d{1,3})\s*days?\s+(?:free|free of charge|at no cost)/i,
+  ];
+  for (const pattern of patterns) {
+    const found = text.match(pattern);
+    if (!found) continue;
+    const days = Number(found[1]);
+    if (Number.isFinite(days) && days > 0 && days <= 365) return days;
+  }
+  const weeks = text.match(/(\d{1,2})\s*[- ]\s*weeks?\s*(?:free\s*)?trial/i);
+  if (weeks) {
+    const days = Number(weeks[1]) * 7;
+    if (Number.isFinite(days) && days > 0 && days <= 365) return days;
+  }
+  const months = text.match(/(\d{1,2})\s*[- ]\s*months?\s*(?:free\s*)?trial/i);
+  if (months) {
+    const days = Number(months[1]) * 30;
+    if (Number.isFinite(days) && days > 0 && days <= 365) return days;
+  }
+  return null;
+}
+
 const LEADING_NOISE =
-  /^(?:hi|hello|hey|fyi|update|notice|alert|you(?:'ve| have)?|your|thank you for|thanks for|payment to|payment for|payment|receipt from|receipt for|receipt|invoice from|invoice|order|charged by|charged|auto-?pay for|autopay for|subscription for|subscription|renewal for|reminder|confirmation for)\b[\s:,-]*/i;
+  /^(?:hi|hello|hey|fyi|update|notice|alert|you(?:'ve| have)?|your|then|after|now|free|for|thank you for|thanks for|payment to|payment for|payment|receipt from|receipt for|receipt|invoice from|invoice|order|charged by|charged|auto-?pay for|autopay for|subscription for|subscription|renewal for|reminder|confirmation for)\b[\s:,-]*/i;
 
 const TRAILING_NOISE =
   /[\s:,.–-]*\b(?:subscription|plan|membership|renewal|renewals|was|were|is|are|will|be|been|charged|charge|renews|renew|for|on|at|from|by|and|to|auto-?pay|autopay|payment|trial|free|ends|end|ended|started|starting|due|today|tomorrow|now|has|have)\b\.?$/i;
@@ -178,6 +209,9 @@ function cleanName(raw: string): string {
       /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s*\d{0,4}/gi,
       " ",
     )
+    // "7-day", "14 days", "2 weeks": the trial length is not part of the name.
+    .replace(/\b\d{1,3}\s*[- ]\s*(?:day|week|month)s?\b/gi, " ")
+    .replace(/\b\d{1,3}\s+(?:days?|weeks?|months?)\b/gi, " ")
     .replace(/\b(?:free\s+)?trial\b[\s\S]*$/i, " ")
     .replace(/\b(?:ends?|ending|expires?|charged|charges?)\b[\s\S]*$/i, " ")
     .replace(new RegExp(PRICE_MARK + "\\s*[\\d][\\d,]*(?:\\.\\d{1,2})?", "gi"), " ")
@@ -214,9 +248,13 @@ export function parseMessage(input: string): ParseResult {
   const text = input.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   if (text.length < 3) return { ok: false, reason: "Paste a message with a name and a price." };
 
-  const isTrial = /\b(?:free\s+)?trial\b|\btrial\s+(?:ends?|period)\b/i.test(text);
+  const trialDays = findTrialDays(text);
+  const isTrial =
+    /\b(?:free\s+)?trial\b|\btrial\s+(?:ends?|period)\b|\bfree\s+for\s+\d+\s+days\b/i.test(text) ||
+    trialDays !== null;
   const price = findPrice(text);
-  const date = findDate(text);
+  // A trial length is a date too: count the days from today.
+  const date = findDate(text) ?? (isTrial && trialDays ? isoIn(trialDays) : null);
 
   if (price === null && !isTrial) {
     return {
@@ -258,6 +296,7 @@ export function parseMessage(input: string): ParseResult {
       date,
       isTrial,
       currency: findCurrency(text),
+      trialDays,
     },
   };
 }
