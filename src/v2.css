@@ -1,0 +1,257 @@
+/* ---------- v2 additions: quick add, settled box, store chips, confetti ---------- */
+
+/* Horizontal row of one-tap services. */
+.quick-row {
+  display: flex;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding: 0.15rem 0.1rem 0.35rem;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.quick-row::-webkit-scrollbar {
+  display: none;
+}
+
+.quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+  min-height: 36px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #dfe4f7;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.quick-chip:hover {
+  background: rgba(127, 242, 195, 0.12);
+  border-color: rgba(127, 242, 195, 0.35);
+  color: var(--green);
+}
+.quick-chip:active {
+  transform: scale(0.97);
+}
+.quick-chip span {
+  font-size: 0.68rem;
+  color: var(--muted-2);
+}
+
+/* Segmented control with fewer than four parts. */
+.seg.seg-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.seg.seg-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* The line that splits a trial from the price after it. */
+.split-line {
+  color: var(--green-soft);
+}
+.alert-card .split-line {
+  color: #40280a;
+}
+
+/* Store fallback links under a warning. */
+.store-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+.store-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-decoration: none;
+}
+.store-chip:hover {
+  color: #ffffff;
+}
+.alert-card .store-chip {
+  border-color: rgba(0, 0, 0, 0.25);
+  background: rgba(0, 0, 0, 0.08);
+  color: #3a2708;
+}
+
+/* Cancel note under the buttons. */
+.cancel-note {
+  margin-top: 0.55rem;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.alert-card .cancel-note {
+  color: #5d431c;
+}
+
+/* Collapsible list of settled and cancelled entries. */
+.settled-box {
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.028);
+  padding: 0.2rem 0.9rem 0.6rem;
+}
+.settled-box > summary {
+  cursor: pointer;
+  padding: 0.75rem 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  list-style: none;
+}
+.settled-box > summary::-webkit-details-marker {
+  display: none;
+}
+.settled-box > summary::after {
+  content: "Show";
+  float: right;
+  font-size: 0.7rem;
+  color: var(--muted-2);
+}
+.settled-box[open] > summary::after {
+  content: "Hide";
+}
+.settled-box .panel {
+  opacity: 0.72;
+}
+
+/* Sikka can be tapped. */
+.mascot-btn {
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  line-height: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.mascot-btn:active {
+  transform: scale(0.97);
+}
+
+/* Confetti burst above Sikka. */
+.confetti {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.confetti i {
+  position: absolute;
+  width: 5px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--green);
+  opacity: 0;
+  animation: confetti-fly 1.15s ease-out forwards;
+}
+.confetti i:nth-child(3n) {
+  background: var(--amber);
+}
+.confetti i:nth-child(3n + 1) {
+  background: #9a7cf8;
+}
+.confetti i:nth-child(1) { --x: -54px; --y: -40px; --r: 140deg; animation-delay: 0.02s; }
+.confetti i:nth-child(2) { --x: -38px; --y: -58px; --r: -90deg; animation-delay: 0.06s; }
+.confetti i:nth-child(3) { --x: -22px; --y: -46px; --r: 200deg; animation-delay: 0.01s; }
+.confetti i:nth-child(4) { --x: -8px; --y: -62px; --r: 60deg; animation-delay: 0.09s; }
+.confetti i:nth-child(5) { --x: 8px; --y: -50px; --r: -160deg; animation-delay: 0.04s; }
+.confetti i:nth-child(6) { --x: 24px; --y: -60px; --r: 110deg; animation-delay: 0.07s; }
+.confetti i:nth-child(7) { --x: 40px; --y: -44px; --r: -70deg; animation-delay: 0.03s; }
+.confetti i:nth-child(8) { --x: 54px; --y: -36px; --r: 170deg; animation-delay: 0.1s; }
+.confetti i:nth-child(9) { --x: -46px; --y: -24px; --r: 30deg; animation-delay: 0.11s; }
+.confetti i:nth-child(10) { --x: 46px; --y: -22px; --r: -30deg; animation-delay: 0.05s; }
+.confetti i:nth-child(11) { --x: -16px; --y: -34px; --r: 220deg; animation-delay: 0.12s; }
+.confetti i:nth-child(12) { --x: 16px; --y: -32px; --r: -120deg; animation-delay: 0.08s; }
+.confetti i:nth-child(13) { --x: -30px; --y: -70px; --r: 80deg; animation-delay: 0.13s; }
+.confetti i:nth-child(14) { --x: 32px; --y: -72px; --r: -50deg; animation-delay: 0.14s; }
+
+@keyframes confetti-fly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) rotate(var(--r));
+  }
+}
+
+/* Install banner, shown only before the app is installed. */
+.install-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px dashed rgba(127, 242, 195, 0.32);
+  border-radius: 16px;
+  background: rgba(127, 242, 195, 0.06);
+}
+.install-bar p {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.install-bar .btn {
+  min-height: 32px;
+}
+.install-close {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-2);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Money saved card next to wasted money. */
+.saved-card {
+  border-color: rgba(127, 242, 195, 0.3);
+  background:
+    linear-gradient(150deg, rgba(127, 242, 195, 0.14), rgba(127, 242, 195, 0.04) 70%),
+    rgba(16, 18, 38, 0.35);
+}
+
+/* The mascot needs a position for the confetti. */
+.ring-card .mascot-wrap {
+  position: relative;
+}
+
+/* Empty state with a relaxed Sikka. */
+.empty-state .mascot-wrap {
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti i {
+    animation: none;
+    opacity: 0;
+  }
+}
